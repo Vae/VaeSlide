@@ -314,13 +314,25 @@ class ScrollWidgetMixin:
     # ------------------------------------------------------------------
     # Asset loading (call before build_layers)
     # ------------------------------------------------------------------
-    def load_assets(self, tile_type: str, path: Optional[str] = None) -> None:
-        """Add the MetaTiles of one tile type, scanning `path` if that type needs a folder."""
+    def load_assets(self, tile_type: str, path: Optional[str] = None, depth: Optional[int] = 0) -> None:
+        """
+        Add the MetaTiles of one tile type, scanning `path` (and `depth` levels of
+        subfolders; None = all) if that type needs a folder. A file already added
+        by another source (overlapping folders) is skipped, so it isn't picked twice as often.
+        """
         cls = TILE_TYPES.get(tile_type)
         if cls is None or cls.SCANNER is None:
             logger.error("Unknown tile type %r (known: %s); skipping %s.", tile_type, list(TILE_TYPES), path)
             return
-        self._meta_tiles.extend(cls.SCANNER().scan(self._mediaCache, path))
+        new_tiles = cls.SCANNER().scan(self._mediaCache, path, depth)
+        if cls.SCANNER.NEEDS_PATH:
+            known = {(m.type, os.path.normcase(m.resource_filename)) for m in self._meta_tiles}
+            unique = [m for m in new_tiles if (m.type, os.path.normcase(m.resource_filename)) not in known]
+            if len(unique) < len(new_tiles):
+                logger.info("%d %s files in %s were already loaded from another source; skipped.",
+                            len(new_tiles) - len(unique), tile_type, path)
+            new_tiles = unique
+        self._meta_tiles.extend(new_tiles)
 
     def load_procedural_assets(self) -> None:
         """Add the entries of every tile type that needs no folder (e.g. mazes)."""
@@ -463,8 +475,8 @@ def main() -> None:
                            frame_stats=args.frame_stats)
 
     # Asset folders from assets.json (missing and "#"-disabled folders are skipped)
-    for tile_type, path in read_asset_sources():
-        widget.load_assets(tile_type, path)
+    for source in read_asset_sources():
+        widget.load_assets(source.type, source.path, source.depth)
     widget.load_procedural_assets()
 
     widget.build_layers()

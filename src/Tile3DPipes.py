@@ -120,7 +120,7 @@ class Tile3DPipesScanner(AssetScanner):
 
     NEEDS_PATH = False
 
-    def scan(self, media_cache: MediaCache, path: Optional[str] = None) -> list[MetaTile]:
+    def scan(self, media_cache: MediaCache, path: Optional[str] = None, depth: Optional[int] = 0) -> list[MetaTile]:
         cfg = pipes_config()
         gx, gy, _ = cfg.size
         meta_tiles = [

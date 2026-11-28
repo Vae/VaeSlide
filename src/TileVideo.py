@@ -11,7 +11,7 @@ from PySide6.QtGui import QPainter, QImage
 
 from moviepy import VideoFileClip
 
-from src.AssetScanner import AssetScanner
+from src.AssetScanner import AssetScanner, describe_depth, list_media_files
 from src.MediaCache import MediaCache
 from src.Settings import get_settings, section_config
 from src.Tile import Tile, TileContext, MetaTile
@@ -62,19 +62,13 @@ def get_video_dim(file_path: str, media_cache: MediaCache = None):
 class TileVideoScanner(AssetScanner):
     """Builds video MetaTiles from a folder; dimensions come from moviepy (cached)."""
 
-    def scan(self, media_cache: MediaCache, path: Optional[str]) -> list[MetaTile]:
+    def scan(self, media_cache: MediaCache, path: Optional[str], depth: Optional[int] = 0) -> list[MetaTile]:
         if not path or not os.path.isdir(path):
             logger.warning("Video folder '%s' not found.", path)
             return []
 
-        video_files = sorted(
-            f for f in os.listdir(path)
-            if os.path.splitext(f)[1].lower() in VIDEO_EXTENSIONS
-        )
-
         meta_tiles = []
-        for video_file in video_files:
-            full_path = os.path.join(path, video_file).replace('\\', '/')
+        for full_path in list_media_files(path, VIDEO_EXTENSIONS, depth):
             try:
                 width, height = get_video_dim(full_path, media_cache)
             except Exception as exc:  # moviepy raises a variety of errors for unreadable files
@@ -83,7 +77,7 @@ class TileVideoScanner(AssetScanner):
             meta_tiles.append(MetaTile(weight=10000.0, type=TileVideo.TYPE, json_filename="",
                                        resource_filename=full_path, width=width, height=height))
 
-        logger.info("Loaded %d video files from %s", len(meta_tiles), path)
+        logger.info("Loaded %d video files from %s%s", len(meta_tiles), path, describe_depth(depth))
         media_cache.save_cache()
         return meta_tiles
 

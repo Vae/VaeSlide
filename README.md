@@ -19,7 +19,7 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
 - Smooth, time-based motion synced to the display's refresh, so scrolling is the same speed at any refresh rate
 
 ### Tiles
-- **Images** from any number of folders, loaded and scaled on background threads so scrolling never stalls
+- **Images** from any number of folders (optionally including their subfolders), loaded and scaled on background threads so scrolling never stalls
 - **Videos** (mp4, webm, mkv, mov, avi, ogv, gif) that loop, and are only swapped out after playing through once. The number of videos loaded at once can be capped or weighted down
 - **Mazes**, generated live by one of eight algorithms (recursive backtracker, Prim, Kruskal, Aldous-Broder, Wilson, hunt and kill, binary tree, sidewinder), then solved with an animated path
 - **3D pipes**, a software-rendered homage to the classic screensaver: lit pipes grow through a 3D grid, then clear and start again with new colours and a new camera angle
@@ -73,13 +73,20 @@ Create `assets.json` in the repo root, listing the folders to show:
 {
   "sources": [
     {"type": "image", "path": "C:/Pictures/slideshow"},
-    {"type": "video", "path": "C:/Videos/loops"},
+    {"type": "image", "path": "C:/Pictures/albums", "recursive": true},
+    {"type": "video", "path": "C:/Videos/loops", "recursive": 1},
     {"type": "image", "path": "#C:/Pictures/disabled"}
   ]
 }
 ```
 
-A path starting with `#` is skipped, and a folder that doesn't exist is skipped with a warning. Mazes and 3D pipes need no folder. The first run reads every file's size and caches it in `.media_cache.json`, so later starts are fast.
+A path starting with `#` is skipped, and a folder that doesn't exist is skipped with a warning.
+
+`"recursive"` also scans subfolders:
+- `true` scans all of them, and a number scans only that many levels down.
+- It's off by default. A top-level `"recursive"` sets the default for every source.
+- Folders starting with `.` and your archive folder are skipped.
+- If two sources overlap, each file is still only shown at its normal odds. Mazes and 3D pipes need no folder. The first run reads every file's size and caches it in `.media_cache.json`, so later starts are fast.
 
 ### Run
 

@@ -5,7 +5,7 @@ import json
 import pytest
 from PIL import Image
 
-from src.AssetScanner import AssetScanner, read_asset_sources
+from src.AssetScanner import AssetScanner, AssetSource, list_media_files, read_asset_sources
 from src.MediaCache import MediaCache
 from src.Tile import TileContext
 from src.TileImage import TileImageScanner
@@ -27,28 +27,147 @@ def write_assets(tmp_path, data) -> str:
     return str(path)
 
 
-def test_sources_and_legacy_keys(tmp_path):
+def test_sources_in_order(tmp_path):
     pics, vids = tmp_path / "pics", tmp_path / "vids"
     pics.mkdir()
     vids.mkdir()
-    path = write_assets(tmp_path, {
-        "sources": [{"type": "maze", "path": posix(pics)}],
-        "image_paths": [posix(pics)],
-        "video_paths": [str(vids)],  # backslashes are normalized
-    })
+    path = write_assets(tmp_path, {"sources": [
+        {"type": "maze", "path": posix(pics)},
+        {"type": "image", "path": posix(pics)},
+        {"type": "video", "path": str(vids)},  # backslashes are normalized
+    ]})
     assert read_asset_sources(path) == [
-        ("maze", posix(pics)),
-        ("image", posix(pics)),
-        ("video", posix(vids)),
+        AssetSource("maze", posix(pics), 0),
+        AssetSource("image", posix(pics), 0),
+        AssetSource("video", posix(vids), 0),
     ]
+
+
+def test_unknown_top_level_keys_are_reported_and_ignored(tmp_path, caplog):
+    # e.g. the old "image_paths" list, which is no longer read
+    pics = tmp_path / "pics"
+    pics.mkdir()
+    path = write_assets(tmp_path, {"image_paths": [posix(pics)], "sources": [{"type": "video", "path": posix(pics)}]})
+    assert read_asset_sources(path) == [AssetSource("video", posix(pics), 0)]
+    assert "Ignoring unknown key(s)" in caplog.text and "image_paths" in caplog.text
+
+
+def test_sources_must_be_a_list(tmp_path, caplog):
+    path = write_assets(tmp_path, {"sources": {"type": "image", "path": "C:/pics"}})
+    assert read_asset_sources(path) == []
+    assert "must be a list" in caplog.text
+
+
+def test_recursive_per_source_and_default(tmp_path, caplog):
+    pics = tmp_path / "pics"
+    pics.mkdir()
+    p = posix(pics)
+    path = write_assets(tmp_path, {
+        "recursive": 2,  # default for sources without their own
+        "sources": [
+            {"type": "image", "path": p, "recursive": True},
+            {"type": "image", "path": p, "recursive": False},
+            {"type": "image", "path": p, "recursive": 1},
+            {"type": "image", "path": p},
+            {"type": "image", "path": p, "recursive": "yes"},  # invalid: logged, not recursive
+            {"type": "image", "path": p, "recursive": -1},
+        ],
+    })
+    depths = [s.depth for s in read_asset_sources(path)]
+    assert depths == [None, 0, 1, 2, 0, 0]
+    assert caplog.text.count("\"recursive\" must be") == 2
+
+
+def test_recursive_defaults_to_off(tmp_path):
+    pics = tmp_path / "pics"
+    pics.mkdir()
+    path = write_assets(tmp_path, {"sources": [{"type": "image", "path": posix(pics)}]})
+    assert read_asset_sources(path)[0].depth == 0
+
+
+# ----------------------------------------------------------------------
+# Walking folders
+# ----------------------------------------------------------------------
+@pytest.fixture
+def tree(tmp_path):
+    """
+    root/a.png, root/z.txt
+    root/sub/b.png
+    root/sub/deeper/c.png
+    root/.thumbnails/t.png
+    root/archive/old.png
+    """
+    root = tmp_path / "root"
+    for folder in ("sub/deeper", ".thumbnails", "archive"):
+        (root / folder).mkdir(parents=True)
+    for name in ("a.png", "z.txt", "sub/b.png", "sub/deeper/c.png", ".thumbnails/t.png", "archive/old.png"):
+        (root / name).write_bytes(b"")
+    return root
+
+
+def names(files, root):
+    return [f[len(posix(root)) + 1:] for f in files]
+
+
+def test_depth_limits_how_far_down_files_are_found(tree):
+    assert names(list_media_files(str(tree), {".png"}, 0), tree) == ["a.png"]
+    assert names(list_media_files(str(tree), {".png"}, 1), tree) == ["a.png", "archive/old.png", "sub/b.png"]
+    assert names(list_media_files(str(tree), {".png"}, None), tree) == [
+        "a.png", "archive/old.png", "sub/b.png", "sub/deeper/c.png"]
+
+
+def test_dot_folders_and_the_archive_directory_are_skipped(tree, use_settings):
+    use_settings({"archive directory": str(tree / "archive")})
+    assert names(list_media_files(str(tree), {".png"}, None), tree) == ["a.png", "sub/b.png", "sub/deeper/c.png"]
+
+
+def test_the_archive_directory_itself_can_still_be_a_source(tree, use_settings):
+    # Only subfolders are pruned; listing the archive directly is a deliberate choice
+    use_settings({"archive directory": str(tree / "archive")})
+    assert names(list_media_files(str(tree / "archive"), {".png"}, None), tree / "archive") == ["old.png"]
+
+
+def test_recursive_image_scan_finds_sidecars_next_to_each_image(tmp_path, media_cache):
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    make_image(tmp_path, "top.png", (300, 200))
+    make_image(sub, "nested.png", (300, 200), sidecar={"weight": 7})
+    found = {m.resource_filename.rsplit("/", 1)[1]: m for m in TileImageScanner().scan(media_cache, posix(tmp_path), None)}
+    assert sorted(found) == ["nested.png", "top.png"]
+    assert found["nested.png"].weight == 7
+    assert found["nested.png"].json_filename == posix(sub / "nested.json")
+    assert sorted(scan_images(tmp_path, media_cache)) == ["top.png"]  # not recursive by default
+
+
+def test_overlapping_sources_load_each_file_once(qapp, tmp_path, caplog):
+    from src.ScrollLayer import LayerConfig
+    from src.VaeScroll import EndlessScrollWidget
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    make_image(tmp_path, "top.png")
+    make_image(sub, "nested.png")
+    w = EndlessScrollWidget(fullscreen=False, layers=[LayerConfig(speed=1.0)])
+    try:
+        w._timer.stop()
+        w._mediaCache = MediaCache(str(tmp_path / "cache.json"))
+        w.load_assets("image", posix(tmp_path), None)
+        with caplog.at_level("INFO"):
+            w.load_assets("image", posix(sub), 0)  # inside the first source
+        assert sorted(m.resource_filename.rsplit("/", 1)[1] for m in w._meta_tiles) == ["nested.png", "top.png"]
+        assert "already loaded from another source" in caplog.text
+    finally:
+        w._asset_loader.shutdown()
+        w.close()
 
 
 def test_disabled_missing_and_invalid_sources_are_skipped(tmp_path):
     pics = tmp_path / "pics"
     pics.mkdir()
     path = write_assets(tmp_path, {
-        "sources": ["not an object", {"type": "image"}, {"path": posix(pics)}, {"type": 3, "path": posix(pics)}],
-        "image_paths": ["#" + posix(pics), posix(tmp_path / "missing"), 42],
+        "sources": ["not an object", {"type": "image"}, {"path": posix(pics)}, {"type": 3, "path": posix(pics)},
+                    {"type": "image", "path": "#" + posix(pics)},
+                    {"type": "image", "path": posix(tmp_path / "missing")},
+                    {"type": "image", "path": 42}],
     })
     assert read_asset_sources(path) == []
 

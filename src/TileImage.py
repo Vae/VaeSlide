@@ -9,7 +9,7 @@ import numpy as np
 
 from PIL import Image
 
-from src.AssetScanner import AssetScanner
+from src.AssetScanner import AssetScanner, describe_depth, list_media_files
 from src.MediaCache import MediaCache
 from src.Tile import MetaTile, Tile, TileContext
 
@@ -70,21 +70,15 @@ def _positive_int(value) -> Optional[int]:
 class TileImageScanner(AssetScanner):
     """Builds image MetaTiles from a folder, using optional <name>.json sidecars."""
 
-    def scan(self, media_cache: MediaCache, path: Optional[str]) -> list[MetaTile]:
+    def scan(self, media_cache: MediaCache, path: Optional[str], depth: Optional[int] = 0) -> list[MetaTile]:
         if not path or not os.path.isdir(path):
             logger.warning("Image folder '%s' not found.", path)
             return []
 
-        image_files = sorted(
-            f for f in os.listdir(path)
-            if os.path.splitext(f)[1].lower() in IMAGE_EXTENSIONS
-        )
-
         meta_tiles = []
-        for image_name in image_files:
-            base, _ = os.path.splitext(image_name)
-            image_path = os.path.join(path, image_name).replace('\\', '/')
-            json_path = os.path.join(path, base + ".json").replace('\\', '/')
+        for image_path in list_media_files(path, IMAGE_EXTENSIONS, depth):
+            base = os.path.splitext(os.path.basename(image_path))[0]
+            json_path = os.path.splitext(image_path)[0] + ".json"  # the sidecar sits next to the image
 
             weight = 10000.0
             width = height = None
@@ -110,8 +104,8 @@ class TileImageScanner(AssetScanner):
                                        resource_filename=image_path, width=width, height=height))
 
         if not meta_tiles:
-            logger.warning("No images found in '%s'.", path)
-        logger.info("Loaded %d images from '%s'.", len(meta_tiles), path)
+            logger.warning("No images found in '%s'%s.", path, describe_depth(depth))
+        logger.info("Loaded %d images from '%s'%s.", len(meta_tiles), path, describe_depth(depth))
         media_cache.save_cache()
         return meta_tiles
 

@@ -108,7 +108,7 @@ class TileMazeScanner(AssetScanner):
 
     NEEDS_PATH = False
 
-    def scan(self, media_cache: MediaCache, path: Optional[str] = None) -> list[MetaTile]:
+    def scan(self, media_cache: MediaCache, path: Optional[str] = None, depth: Optional[int] = 0) -> list[MetaTile]:
         cfg = maze_config()
         # The aspect ratio of the drawn maze: cols cells plus one extra wall
         f = cfg.wall_size

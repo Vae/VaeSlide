@@ -1,12 +1,11 @@
 {
-  "image_paths": [
-    "C:/Users/vae/Desktop/pix/copy/slideshow",
-    "C:/Users/vae/Vae Sync/Media/AI/Vae/Outputs",
-    "C:/Users/vae/AI Output"
-  ],
-  "video_paths": [
-    "C:/Users/vae/Desktop/pix/copy/slidevid",
-    "C:/Users/vae/AI Output/video",
-    "V:/tmp/syncs/furpic/vid"
+  "sources": [
+    {"type": "image", "path": "C:/Users/vae/Desktop/pix/copy/slideshow"},
+    {"type": "image", "path": "C:/Users/vae/Vae Sync/Media/AI/Vae/Outputs"},
+    {"type": "image", "path": "C:/Users/vae/AI Output"},
+    {"type": "image", "path": "#C:/Users/vae/vault/Media", "recursive": true},
+    {"type": "video", "path": "C:/Users/vae/Desktop/pix/copy/slidevid"},
+    {"type": "video", "path": "C:/Users/vae/AI Output/video"},
+    {"type": "video", "path": "#C:/Users/vae/vault/Media", "recursive": true}
   ]
 }
