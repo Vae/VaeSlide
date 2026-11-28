@@ -1,0 +1,8 @@
+{
+  "sources": [
+    {"type": "image", "path": "C:/Pictures/slideshow"},
+    {"type": "image", "path": "C:/Pictures/albums", "recursive": true},
+    {"type": "video", "path": "C:/Videos/loops", "recursive": 1},
+    {"type": "image", "path": "#C:/Pictures/disabled"}
+  ]
+}

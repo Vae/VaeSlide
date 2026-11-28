@@ -67,7 +67,7 @@ pip install -r requirements-dev.txt      # pytest, only needed to run the tests
 
 ### Point it at your pictures
 
-Create `assets.json` in the repo root, listing the folders to show:
+Copy `assets.example.json` to `assets.json` in the repo root and list the folders to show. Your `assets.json` and `settings.json` are personal and gitignored.
 
 ```json
 {
