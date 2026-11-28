@@ -8,7 +8,7 @@ VaeSlide / VaeScroll: a scrolling screensaver written in Python with PySide6. Im
 
 ## Running
 
-There is no build step, linter config or app requirements file. Dependencies live in `.venv` (PySide6, numpy, Pillow, moviepy); `requirements-dev.txt` adds pytest.
+There is no build step or linter config. `requirements.txt` pins only what the app imports: `PySide6-Essentials` and `PySide6-Addons` (not the `PySide6` meta-package, which would add the unused QtWebEngine and QtPdf), numpy, pillow and moviepy. `requirements-dev.txt` includes it and adds pytest. When adding an import from a new Qt module, check which wheel ships it. Dependencies are installed in `.venv`.
 
 Run from the repo root as a module, because every import is written as `from src.X import ...`:
 

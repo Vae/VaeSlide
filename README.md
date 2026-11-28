@@ -61,8 +61,7 @@ git clone <this repo>
 cd VaeSlide
 python -m venv .venv
 .venv\Scripts\activate
-pip install PySide6 numpy Pillow moviepy
-pip install -r requirements-dev.txt      # pytest, only needed to run the tests
+pip install -r requirements.txt          # or requirements-dev.txt to also run the tests
 ```
 
 ### Point it at your pictures
