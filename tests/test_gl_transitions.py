@@ -15,7 +15,8 @@ from PySide6.QtGui import QColor, QImage
 
 import helpers
 from src import GLSupport, Transitions
-from src.Transitions import MaskTransition, ShaderTransition
+from src.TransitionMask import MaskTransition
+from src.Transitions import ShaderTransition
 from helpers import meta, mismatch, pixels
 
 W, H = 160, 90

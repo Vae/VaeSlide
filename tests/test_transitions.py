@@ -10,9 +10,13 @@ from PySide6.QtGui import QColor, QImage, QPainter
 
 import src.HorizontalStrip as strip_module
 from src import Transitions
-from src.Transitions import (MASKS, TRANSITIONS, ActiveTransition, FadeTransition, MaskTransition,
-                             SpinTransition, StarSwipeTransition, Transition, ZoomTransition, ease_in_out,
-                             equalize, mask_noise, new_transition, transition_config)
+from src.TransitionFade import FadeTransition
+from src.TransitionMask import MASKS, MaskTransition, equalize, mask_config, mask_noise
+from src.Transitions import ActiveTransition, Transition, ease_in_out, new_transition, transition_config
+from src.TransitionSpin import SpinTransition
+from src.TransitionStarSwipe import StarSwipeTransition, star_config
+from src.TransitionTypes import TRANSITIONS
+from src.TransitionZoom import ZoomTransition
 from helpers import make_strip, meta
 
 OLD_COLOR, NEW_COLOR = QColor("red"), QColor("blue")
@@ -70,8 +74,9 @@ def test_config_validation(use_settings):
     use_settings({"tile transition": {"type": "wobble", "seconds": -2, "star points": 50,
                                       "mask shape": "hexagons", "mask softness": 3}})
     cfg = transition_config()
-    assert (cfg.type, cfg.seconds, cfg.star_points) == ("random", 0.0, 12)
-    assert (cfg.mask_shape, cfg.mask_softness) == ("random", 1.0)
+    assert (cfg.type, cfg.seconds) == ("random", 0.0)
+    assert star_config().points == 12
+    assert (mask_config().shape, mask_config().softness) == ("random", 1.0)
 
 
 # ----------------------------------------------------------------------

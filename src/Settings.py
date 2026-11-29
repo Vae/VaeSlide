@@ -140,7 +140,7 @@ class Settings(SettingsSection):
             "hold seconds": 3,       # finished picture stays this long before clearing
             "color mode": "per pipe",  # "per pipe" or "per cycle" (one color for the whole picture)
         },
-        # How a swapped tile changes to its new asset (src/Transitions.py)
+        # How a swapped tile changes to its new asset (src/Transitions.py; each type in src/Transition<Name>.py)
         "tile transition": {
             # "random" (a different pick each swap), "none", or one of: fade, star swipe, zoom, spin, mask
             "type": "random",

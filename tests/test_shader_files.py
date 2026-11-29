@@ -16,7 +16,8 @@ from PySide6.QtGui import QImage
 import helpers
 from src import GLSupport, TileShaders, Transitions
 from src.GLSupport import SOURCE_NUMBER_BASE, compose_source, shader_path
-from src.Transitions import ShaderTransition, TRANSITIONS
+from src.Transitions import ShaderTransition
+from src.TransitionTypes import TRANSITIONS
 from src.TileShaders import TILE_SHADERS
 from helpers import meta, pixels
 

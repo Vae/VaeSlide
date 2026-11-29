@@ -16,7 +16,10 @@ from PySide6.QtGui import QColor
 import helpers
 from src import GLSupport, TileShaders, Transitions
 from src.TileShaders import TILE_SHADERS, HueRotateShader, WaterDropShader, shaders_config
-from src.Transitions import MaskTransition, SpinTransition, StarSwipeTransition, ZoomTransition
+from src.TransitionMask import MaskTransition
+from src.TransitionSpin import SpinTransition
+from src.TransitionStarSwipe import StarSwipeTransition
+from src.TransitionZoom import ZoomTransition
 from helpers import make_strip, meta, mismatch, pixels
 
 W, H = 160, 90
