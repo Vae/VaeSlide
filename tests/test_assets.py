@@ -5,6 +5,7 @@ import json
 import pytest
 from PIL import Image
 
+from src.AssetLibrary import load_meta_tiles
 from src.AssetScanner import AssetScanner, AssetSource, list_media_files, read_asset_sources
 from src.MediaCache import MediaCache
 from src.Tile import TileContext
@@ -139,25 +140,39 @@ def test_recursive_image_scan_finds_sidecars_next_to_each_image(tmp_path, media_
     assert sorted(scan_images(tmp_path, media_cache)) == ["top.png"]  # not recursive by default
 
 
-def test_overlapping_sources_load_each_file_once(qapp, tmp_path, caplog):
-    from src.ScrollLayer import LayerConfig
-    from src.VaeScroll import EndlessScrollWidget
+# ----------------------------------------------------------------------
+# Collecting every source's MetaTiles (AssetLibrary)
+# ----------------------------------------------------------------------
+def image_names(meta_tiles):
+    return sorted(m.resource_filename.rsplit("/", 1)[1] for m in meta_tiles if m.type == "image")
+
+
+def test_overlapping_sources_load_each_file_once(tmp_path, media_cache, caplog):
     sub = tmp_path / "sub"
     sub.mkdir()
     make_image(tmp_path, "top.png")
     make_image(sub, "nested.png")
-    w = EndlessScrollWidget(fullscreen=False, layers=[LayerConfig(speed=1.0)])
-    try:
-        w._timer.stop()
-        w._mediaCache = MediaCache(str(tmp_path / "cache.json"))
-        w.load_assets("image", posix(tmp_path), None)
-        with caplog.at_level("INFO"):
-            w.load_assets("image", posix(sub), 0)  # inside the first source
-        assert sorted(m.resource_filename.rsplit("/", 1)[1] for m in w._meta_tiles) == ["nested.png", "top.png"]
-        assert "already loaded from another source" in caplog.text
-    finally:
-        w._asset_loader.shutdown()
-        w.close()
+    sources = [AssetSource("image", posix(tmp_path), None),
+               AssetSource("image", posix(sub), 0)]  # inside the first source
+    with caplog.at_level("INFO"):
+        meta_tiles = load_meta_tiles(sources, media_cache)
+    assert image_names(meta_tiles) == ["nested.png", "top.png"]
+    assert "already loaded from another source" in caplog.text
+
+
+def test_sources_load_in_order_then_the_procedural_types(tmp_path, media_cache):
+    make_image(tmp_path, "a.png")
+    meta_tiles = load_meta_tiles([AssetSource("image", posix(tmp_path))], media_cache)
+    assert meta_tiles[0].type == "image"
+    procedural = {name for name, cls in TILE_TYPES.items() if cls.SCANNER and not cls.SCANNER.NEEDS_PATH}
+    assert procedural and procedural <= {m.type for m in meta_tiles[1:]}
+
+
+def test_unknown_tile_type_is_reported(media_cache, caplog):
+    with caplog.at_level("ERROR"):
+        meta_tiles = load_meta_tiles([AssetSource("hologram", "C:/somewhere")], media_cache)
+    assert "Unknown tile type" in caplog.text
+    assert all(m.type != "hologram" for m in meta_tiles)
 
 
 def test_disabled_missing_and_invalid_sources_are_skipped(tmp_path):

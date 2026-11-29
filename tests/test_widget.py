@@ -1,12 +1,22 @@
-"""Smoke test: the real widget runs its tick loop with procedural (maze) tiles only."""
+"""Smoke tests: the real widget runs its tick loop with procedural (maze) tiles only, and its helpers."""
 
 import logging
 
 import pytest
 
-from src.ScrollLayer import LayerConfig
 from src import VaeScroll
-from src.VaeScroll import EndlessScrollWidget
+from src.AssetLibrary import load_meta_tiles
+from src.FrameStats import FrameStats
+from src.MediaCache import MediaCache
+from src.ScrollLayer import LayerConfig
+from src.ScrollWidget import EndlessScrollWidget, archive_file
+from src.ScrollWidgetGL import GLEndlessScrollWidget
+
+
+@pytest.fixture
+def procedural_tiles(tmp_path):
+    """The MetaTiles of the procedural tile types, as main() loads them with an empty assets.json."""
+    return load_meta_tiles([], MediaCache(str(tmp_path / "cache.json")))
 
 
 @pytest.fixture
@@ -21,9 +31,8 @@ def widget(qapp, use_settings):
     w.close()
 
 
-def test_ticks_fill_every_layer(widget):
-    widget.load_procedural_assets()
-    widget.build_layers()
+def test_ticks_fill_every_layer(widget, procedural_tiles):
+    widget.build_layers(procedural_tiles)
     for _ in range(120):
         widget._tick()
     widget.grab()  # paints once through paintEvent
@@ -35,18 +44,11 @@ def test_ticks_fill_every_layer(widget):
     assert front.y < back.y + back.height
 
 
-def test_unknown_tile_type_is_reported(widget, caplog):
-    with caplog.at_level(logging.ERROR):
-        widget.load_assets("hologram", "C:/somewhere")
-    assert "Unknown tile type" in caplog.text
-    assert widget._meta_tiles == []
-
-
 def test_opengl_falls_back_to_raster_without_a_context(qapp, monkeypatch):
     monkeypatch.setattr(VaeScroll, "opengl_available", lambda: False)
     w = VaeScroll.create_widget("opengl", fullscreen=False, layers=[LayerConfig(speed=1.0)])
     try:
-        assert type(w) is VaeScroll.EndlessScrollWidget
+        assert type(w) is EndlessScrollWidget
     finally:
         w._timer.stop()
         w._asset_loader.shutdown()
@@ -64,14 +66,13 @@ def test_renderer_setting_selects_the_widget(qapp, use_settings):
         w.close()
 
 
-def test_opengl_widget_paints(qapp, gl, use_settings):
+def test_opengl_widget_paints(qapp, gl, use_settings, procedural_tiles):
     use_settings({"tile maze": {"count": 4, "maze size": [8, 5], "speed": 500}})
-    w = VaeScroll.GLEndlessScrollWidget(fullscreen=False, layers=[LayerConfig(speed=3.0)])
+    w = GLEndlessScrollWidget(fullscreen=False, layers=[LayerConfig(speed=3.0)])
     try:
         w._timer.stop()
         w.resize(400, 200)
-        w.load_procedural_assets()
-        w.build_layers()
+        w.build_layers(procedural_tiles)
         for _ in range(30):
             w._tick()
         image = w.grabFramebuffer()
@@ -87,3 +88,42 @@ def test_wheel_speed_change(widget):
     assert layer.speed == pytest.approx(-2.5)
     layer.adjust_speed(-3.0)
     assert layer.speed == pytest.approx(0.5)  # slowing past zero reverses
+
+
+# ----------------------------------------------------------------------
+# Archiving (middle click)
+# ----------------------------------------------------------------------
+def test_archive_file_moves_into_a_new_folder(tmp_path):
+    asset = tmp_path / "pic.png"
+    asset.write_bytes(b"x")
+    archive = tmp_path / "archive" / "nested"
+    assert archive_file(str(asset), str(archive))
+    assert not asset.exists()
+    assert (archive / "pic.png").read_bytes() == b"x"
+
+
+def test_archive_file_reports_a_failed_move(tmp_path, caplog):
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    (archive / "pic.png").write_bytes(b"old")
+    asset = tmp_path / "pic.png"
+    asset.write_bytes(b"new")
+    with caplog.at_level(logging.ERROR):
+        assert not archive_file(str(asset), str(archive))  # already archived: shutil refuses to overwrite
+    assert asset.exists()
+    assert "Failed to archive" in caplog.text
+
+
+# ----------------------------------------------------------------------
+# --frame-stats
+# ----------------------------------------------------------------------
+def test_frame_stats_logs_once_per_window(caplog):
+    stats = FrameStats("raster", every_seconds=1.0)
+    with caplog.at_level(logging.INFO, logger="src.FrameStats"):
+        for i in range(61):  # 0 s .. 1 s at 60 fps, painting 2 ms each
+            t = i / 60
+            stats.record(t, t + 0.002, late_frames=3 if i > 30 else 0)
+    assert len(caplog.records) == 1
+    message = caplog.records[0].getMessage()
+    assert message.startswith("[raster] 60.0 fps, paint avg 2.00 ms")
+    assert "late frames 3" in message

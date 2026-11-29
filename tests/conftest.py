@@ -53,7 +53,7 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
 
 @pytest.fixture(scope="session")
 def gl_available(qapp) -> bool:
-    from src.VaeScroll import opengl_available
+    from src.ScrollWidgetGL import opengl_available
     return opengl_available()
 
 

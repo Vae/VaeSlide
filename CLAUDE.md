@@ -45,7 +45,11 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 
 | Module | Role |
 |---|---|
-| `VaeScroll.py` | Entry point (`main`) and the widget. `ScrollWidgetMixin` holds the behaviour; `EndlessScrollWidget` (raster) and `GLEndlessScrollWidget` (OpenGL) both paint through `_paint_scene()` with QPainter. `create_widget()` falls back to raster when GL is unavailable. |
+| `VaeScroll.py` | Entry point only: `main()` parses arguments, loads the assets and starts the widget. `create_widget()` picks the renderer and falls back to raster when GL is unavailable; it lives here because `ScrollWidgetGL` imports `ScrollWidget`. |
+| `ScrollWidget.py` | `ScrollWidgetMixin` holds the widget's behaviour (layout, tick loop, `_paint_scene()`, input), plus the raster `EndlessScrollWidget` and `archive_file()`. `build_layers(meta_tiles)` hands the assets to the layers. |
+| `ScrollWidgetGL.py` | `GLEndlessScrollWidget`, which paints through the same `_paint_scene()` with QPainter on Qt's GL engine, and `opengl_available()`. |
+| `FrameStats.py` | The `--frame-stats` logger. |
+| `AssetLibrary.py` | `load_meta_tiles(sources, media_cache)`: every assets.json source's MetaTiles, then the procedural types'. Kept out of `AssetScanner.py`, which the tile modules import, so it can import `TILE_TYPES`. |
 | `FrameClock.py` | How much time a frame advances; see Animation. |
 | `ScrollLayer.py` | One parallax band: a `LayerConfig(speed, overlap)`, a y offset and a strip. |
 | `HorizontalStrip.py` | Placement only: `_tiles` sorted by x, cull and fill in both directions, tile ticks. It delegates choosing to its `picker` and swapping to its `swapper`. |
@@ -76,7 +80,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 - `MetaTile`s are shared by every strip and never modified. Pickers keep their own weights in dicts keyed by MetaTile identity (`eq=False`).
 - `AssetLoader` scales images to **QImage** on worker threads. Callbacks run on the GUI thread in `process_completed()`, which `_tick` calls first. Never create a QPixmap off the GUI thread.
 - A tile holds its layout slot immediately but may not be ready (`is_ready()`, `load_failed`). A swap waits in `TileSwapper.pending` until its replacement is ready, so a slot never flashes blank. Failed assets get weight 0 in that strip's picker.
-- `assets.json` has one format, `{"sources": [{"type", "path", "recursive"?}]}`, read into `AssetSource(type, path, depth)`. Depth 0 means just the folder, and None means no limit. Every scanner's `scan(media_cache, path, depth)` accepts depth; the procedural ones ignore it. `load_assets` skips files already loaded by an overlapping source of the same type.
+- `assets.json` has one format, `{"sources": [{"type", "path", "recursive"?}]}`, read into `AssetSource(type, path, depth)`. Depth 0 means just the folder, and None means no limit. Every scanner's `scan(media_cache, path, depth)` accepts depth; the procedural ones ignore it. `load_meta_tiles` skips files already loaded by an overlapping source of the same type.
 
 ### Discarding tiles
 - Wherever the strip discards a tile, call `Transitions.release(tile)`, not `tile.removed()`. It also releases an old tile held by a transition, and the tile's shaders.
