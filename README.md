@@ -104,6 +104,7 @@ Run from the repo root as a module. It covers every monitor; use `--window` for 
 | `--frame-stats` | Logs fps and paint time every 5 seconds |
 | `--window` | Runs in a window instead of fullscreen |
 | `--log-level debug\|info\|warning\|error` | Lowest level of log messages shown (default `info`) |
+| `--quit-after <seconds>` | Quits by itself after that long (used to smoke-test builds) |
 
 Any key, a drag, or a click on empty space quits.
 
@@ -161,6 +162,19 @@ Lint and type checks, configured in `pyproject.toml` (installed by `requirements
 ```
 
 GitHub Actions runs all three (ruff, pyright and the offscreen tests) on Windows for every push to `master` and every pull request. The runners have no GPU, so the GL tests only run locally.
+
+### Build
+
+A standalone Windows build, made with PyInstaller (`packaging/VaeSlide.spec`):
+
+```
+.venv\Scripts\python -m pip install -r requirements-build.txt
+.venv\Scripts\python -m PyInstaller packaging/VaeSlide.spec --noconfirm
+```
+
+The app ends up in `dist\VaeSlide\`: run `VaeSlide.exe`, with `assets.json` and the optional `settings.json` next to it (start from the included `assets.example.json`). It takes the same options as above.
+
+Every push to `master` also builds it on GitHub Actions once the checks pass, and starts it headless for a few seconds as a smoke test. The build is attached to the workflow run as the `VaeSlide-windows-<commit>` artifact for 30 days. Only Windows is built for now.
 
 ## Future features
 - More tile shaders and shader transitions

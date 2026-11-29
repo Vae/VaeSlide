@@ -10,6 +10,7 @@ Usage (from the repo root):
     python -m src.VaeScroll --window    # windowed mode for testing
     python -m src.VaeScroll --speed 2.0 # override "global speed" from settings.json
     python -m src.VaeScroll --log-level debug
+    python -m src.VaeScroll --quit-after 10  # exit by itself (smoke tests)
 
 This module is the entry point: it parses the command line, picks the
 renderer and starts the widget. The widget itself is in ScrollWidget.py
@@ -21,6 +22,7 @@ import logging
 import sys
 from typing import Optional
 
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QSurfaceFormat
 from PySide6.QtWidgets import QApplication
 
@@ -66,6 +68,8 @@ def main() -> None:
                         help="Log fps and paint time every few seconds")
     parser.add_argument("--log-level", choices=LOG_LEVELS, default="info",
                         help="Lowest level of log messages to show (default: info)")
+    parser.add_argument("--quit-after", type=float, default=None, metavar="SECONDS",
+                        help="Quit by itself after this many seconds (used to smoke-test a build)")
     args = parser.parse_args()
 
     Diagnostics.install(level=getattr(logging, args.log_level.upper()))
@@ -84,6 +88,9 @@ def main() -> None:
     meta_tiles = load_meta_tiles(read_asset_sources(), MediaCache(DEFAULT_MEDIA_CACHE_PATH))
     widget.build_layers(meta_tiles)
     widget.show()
+
+    if args.quit_after is not None:
+        QTimer.singleShot(max(0, round(1000 * args.quit_after)), app.quit)
 
     print("Slideshow running; press any key to exit.")
     sys.exit(app.exec())

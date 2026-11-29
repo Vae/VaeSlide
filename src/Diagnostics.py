@@ -9,8 +9,11 @@ import logging
 import os
 import sys
 import threading
+from typing import Optional
 
 from PySide6 import QtCore
+
+from src.AppPaths import app_file
 
 _crash_log = None
 
@@ -27,13 +30,14 @@ def _qt_handler(mode, ctx, msg):
     logging.warning("Qt[%s] %s (%s:%s)", mode.name, msg, ctx.file, ctx.line)
 
 
-def install(level: int = logging.DEBUG, crash_log_path: str = "crash.log") -> None:
+def install(level: int = logging.DEBUG, crash_log_path: Optional[str] = None) -> None:
+    """`crash_log_path` defaults to crash.log in AppPaths.app_dir()."""
     global _crash_log
     logging.basicConfig(level=level)
 
     # Dumps the Python stack of ALL threads on SIGSEGV/SIGABRT/etc.
     if _crash_log is None:
-        _crash_log = open(crash_log_path, "a", buffering=1)  # noqa: SIM115 -- stays open for faulthandler
+        _crash_log = open(crash_log_path or app_file("crash.log"), "a", buffering=1)  # noqa: SIM115 -- stays open for faulthandler
         faulthandler.enable(file=_crash_log, all_threads=True)
     # Optional: dump all stacks every 60s, which helps if it hangs rather than crashes
     # faulthandler.dump_traceback_later(60, repeat=True, file=_crash_log)

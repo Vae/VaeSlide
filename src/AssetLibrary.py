@@ -11,6 +11,7 @@ import logging
 import os
 from typing import Iterable, List, Optional
 
+from src.AppPaths import app_file
 from src.AssetScanner import AssetSource
 from src.MediaCache import MediaCache
 from src.Tile import MetaTile
@@ -18,7 +19,7 @@ from src.TileTypes import TILE_TYPES
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MEDIA_CACHE_PATH = os.path.join(os.path.dirname(__file__), "..", ".media_cache.json")
+DEFAULT_MEDIA_CACHE_PATH = app_file(".media_cache.json")
 
 
 def load_meta_tiles(sources: Iterable[AssetSource], media_cache: MediaCache) -> List[MetaTile]:

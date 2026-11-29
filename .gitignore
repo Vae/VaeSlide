@@ -13,3 +13,6 @@ __pycache__/
 # Personal config: copy assets.example.json to assets.json; settings.json is optional
 assets.json
 settings.json
+
+# PyInstaller output (packaging/VaeSlide.spec)
+build/

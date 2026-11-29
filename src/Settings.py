@@ -5,11 +5,13 @@ import logging
 import os
 from typing import Any, Callable, ClassVar, Optional, TypeVar
 
+from src.AppPaths import app_file
+
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
-DEFAULT_SETTINGS_PATH = os.path.join(os.path.dirname(__file__), "..", "settings.json")
+DEFAULT_SETTINGS_PATH = app_file("settings.json")
 
 
 class SettingsSection:

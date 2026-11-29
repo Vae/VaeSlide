@@ -1,4 +1,5 @@
-# Lint, type check and tests on every push and pull request.
+# Lint, type check and tests on every push and pull request; on master, a
+# packaged build once those pass.
 # The tests run offscreen (tests/conftest.py), where there's no OpenGL, so the
 # GL tests skip here; run them locally with `pytest --gl`.
 name: CI
@@ -44,3 +45,62 @@ jobs:
 
       - name: Tests
         run: python -m pytest -rs
+
+  # The packaged app (packaging/VaeSlide.spec), as a downloadable artifact of the run.
+  # Only on master (and manual runs), and only once the checks pass.
+  build:
+    needs: check
+    if: github.event_name != 'pull_request'
+    strategy:
+      matrix:
+        include:
+          - platform: windows
+            os: windows-latest
+          # Later: ubuntu-latest and macos-latest. Each needs its own smoke test
+          # (Linux may need Qt's xcb libraries installed), and macOS a BUNDLE step in the spec.
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-build.txt
+
+      - name: Install
+        run: python -m pip install -r requirements-build.txt
+
+      - name: Build
+        run: python -m PyInstaller packaging/VaeSlide.spec --noconfirm
+
+      - name: Smoke test
+        # Start the packaged app headless with no assets.json (procedural tiles only),
+        # let it run for a few seconds, and fail on a crash, a traceback or a missing shader folder.
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          if (-not (Test-Path dist/VaeSlide/_internal/src/shaders/common)) { throw "shaders missing from the build" }
+          $log = & dist/VaeSlide/VaeSlide.exe --quit-after 5 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          $log
+          if ($code -ne 0) { throw "VaeSlide.exe exited with $code" }
+          if ($log -match "Traceback|CRITICAL") { throw "VaeSlide.exe logged an error" }
+          Remove-Item dist/VaeSlide/crash.log, dist/VaeSlide/.media_cache.json -ErrorAction SilentlyContinue
+
+      - name: Name the artifact
+        id: name
+        run: '"name=VaeSlide-${{ matrix.platform }}-$("${{ github.sha }}".Substring(0, 7))" >> $env:GITHUB_OUTPUT'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: dist/VaeSlide/
+          if-no-files-found: error
+          retention-days: 30

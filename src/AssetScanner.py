@@ -3,13 +3,14 @@ import logging
 import os
 from typing import Iterable, List, NamedTuple, Optional
 
+from src.AppPaths import app_file
 from src.MediaCache import MediaCache
 from src.Settings import get_settings
 from src.Tile import MetaTile
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_ASSETS_PATH = os.path.join(os.path.dirname(__file__), "..", "assets.json")
+DEFAULT_ASSETS_PATH = app_file("assets.json")
 
 _TOP_LEVEL_KEYS = {"sources", "recursive"}  # everything assets.json may contain
 
