@@ -1,0 +1,37 @@
+# Tool configuration only. The project isn't packaged; run it with `python -m src.VaeScroll`.
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+# E/W: pycodestyle, F: pyflakes, B: bugbear,
+# SIM: simplifications, RUF: ruff's own checks
+select = ["E", "W", "F", "B", "SIM", "RUF"]
+ignore = [
+    "E501",    # long lines: the formatter isn't enforced, so don't fail on width
+    "SIM108",  # if/else -> ternary: the block form leaves room for a comment per branch
+    "SIM300",  # "Yoda conditions": it mistakes UPPER_CASE class attributes for constants
+]
+# Qt overrides keep Qt's camelCase names and are marked `# noqa: N802` (pep8-naming);
+# that plugin isn't enabled, so tell ruff the code is known rather than unused.
+external = ["N"]
+
+[tool.pyright]
+include = ["src", "tests"]
+pythonVersion = "3.12"
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "standard"
+
+[[tool.pyright.executionEnvironments]]
+root = "tests"
+# tests/helpers.py is imported as `helpers` (pytest.ini puts tests/ on the path)
+extraPaths = ["."]
+# Tests use fakes with extra attributes (`removed_called`), monkeypatch methods,
+# and read values that are only None before a swap. A None there fails the test
+# loudly anyway, so these rules are off for tests only.
+reportAttributeAccessIssue = "none"
+reportOptionalMemberAccess = "none"
+reportOptionalOperand = "none"
+reportOperatorIssue = "none"

@@ -231,7 +231,7 @@ def _readable_log(log: str, files: Tuple[str, ...]) -> str:
 def _build(fragment_files: Tuple[str, ...]) -> Tuple[Optional[QOpenGLShaderProgram], str]:
     """Compile and link; returns (program, "") or (None, error message)."""
     vertex_files = (VERTEX_FILE,)
-    fragment_files = (HEADER_FILE,) + fragment_files + (MAIN_FILE,)
+    fragment_files = (HEADER_FILE, *fragment_files, MAIN_FILE)
     try:
         vertex, fragment = compose_source(vertex_files), compose_source(fragment_files)
     except OSError as exc:
@@ -271,7 +271,7 @@ def shader_program(name: str, files: Tuple[str, ...]) -> Optional[QOpenGLShaderP
     now = time.monotonic()
     if entry is not None and now - entry.checked < RELOAD_SECONDS:
         return entry.program
-    all_files = (VERTEX_FILE, HEADER_FILE) + tuple(files) + (MAIN_FILE,)
+    all_files = (VERTEX_FILE, HEADER_FILE, *files, MAIN_FILE)
     signature = _signature(all_files)
     if entry is not None:
         entry.checked = now
@@ -449,6 +449,7 @@ class TileTarget:
             return
         self._content = None
         with self.bound(gl, size):
+            assert self._fbo is not None  # bound() created it
             size = self._fbo.size()  # after capping
             device = QOpenGLPaintDevice(size)
             painter = QPainter(device)
@@ -481,7 +482,9 @@ def float_texture(values: np.ndarray) -> QOpenGLTexture:
     texture.setSize(w, h)
     texture.setMipLevels(1)
     texture.allocateStorage(QOpenGLTexture.PixelFormat.Red, QOpenGLTexture.PixelType.Float32)
-    texture.setData(QOpenGLTexture.PixelFormat.Red, QOpenGLTexture.PixelType.Float32, values.tobytes())
+    # The stubs only list the overload taking a mip level first; bytes work at runtime
+    texture.setData(QOpenGLTexture.PixelFormat.Red, QOpenGLTexture.PixelType.Float32,
+                    values.tobytes())  # pyright: ignore[reportArgumentType]
     texture.setMinMagFilters(QOpenGLTexture.Filter.Linear, QOpenGLTexture.Filter.Linear)
     texture.setWrapMode(QOpenGLTexture.WrapMode.ClampToEdge)
     return texture
@@ -492,7 +495,9 @@ def float_texture(values: np.ndarray) -> QOpenGLTexture:
 # ----------------------------------------------------------------------
 def _clip_coverage(gl: QOpenGLFunctions, state: PaintState) -> Tuple[int, QRectF]:
     """Render the clip path into the shared clip target; returns (texture id, its box in device px)."""
-    box = state.device_rect.intersected(state.clip.boundingRect()) \
+    clip = state.clip
+    assert clip is not None  # only called for clipped draws
+    box = state.device_rect.intersected(clip.boundingRect()) \
         .intersected(QRectF(0, 0, state.target.width(), state.target.height()))
     box = box.toAlignedRect()
     # Same origin, size rounded up: the extra area is simply outside the clip (coverage 0)
@@ -501,7 +506,6 @@ def _clip_coverage(gl: QOpenGLFunctions, state: PaintState) -> Tuple[int, QRectF
     context_state = _state()
     if context_state.clip_target is None:
         context_state.clip_target = TileTarget()
-    clip = state.clip
 
     def fill(painter: QPainter) -> None:
         painter.fillPath(clip, QColor("white"))

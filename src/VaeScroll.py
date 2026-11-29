@@ -18,7 +18,7 @@ import shutil
 import sys
 import time
 from pathlib import Path
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
 from PySide6.QtWidgets import QApplication, QWidget
 from PySide6.QtGui import QPainter, QColor, QSurfaceFormat, QOffscreenSurface, QOpenGLContext
@@ -89,7 +89,15 @@ class FrameStats:
         self._interval_max = 0.0
 
 
-class ScrollWidgetMixin:
+# The type checker should see the mixin as a QWidget, because it calls QWidget methods.
+# At runtime it must stay a plain class: the Qt base comes from each subclass.
+if TYPE_CHECKING:
+    _MixinBase = QWidget
+else:
+    _MixinBase = object
+
+
+class ScrollWidgetMixin(_MixinBase):
     """
     The main screensaver widget's behaviour, shared by the raster and OpenGL widgets.
 
@@ -118,7 +126,9 @@ class ScrollWidgetMixin:
         self._asset_loader = AssetLoader(self._image_cache,
                                          self._settings.get_number("asset loader threads", int))
         # Covers every way out (window close, any-key quit) so queued loads are dropped
-        QApplication.instance().aboutToQuit.connect(self._asset_loader.shutdown)
+        app = QApplication.instance()
+        assert app is not None, "create the QApplication first"
+        app.aboutToQuit.connect(self._asset_loader.shutdown)
         self._mediaCache = MediaCache(os.path.join(os.path.dirname(__file__), "..", ".media_cache.json"))
 
         # Master list; each layer receives its own copy in build_layers()
@@ -139,13 +149,13 @@ class ScrollWidgetMixin:
         # What drives the frames differs per renderer; see _start_animation.
         self._clock = FrameClock(snap=self.VSYNCED)
         self._timer = QTimer(self)
-        self._timer.setTimerType(Qt.PreciseTimer)
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._on_timer)
         self._start_animation()
 
         # Make the widget react to any input
         self.setMouseTracking(True)
-        self.setFocusPolicy(Qt.StrongFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAcceptDrops(True)
 
     # ------------------------------------------------------------------
@@ -157,7 +167,7 @@ class ScrollWidgetMixin:
             if screens:
                 # virtualGeometry covers the union of all monitors
                 vg = screens[0].virtualGeometry()
-                self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+                self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
                 self.setGeometry(vg)
             else:
                 self.showFullScreen()
@@ -185,7 +195,7 @@ class ScrollWidgetMixin:
             return
 
         count = len(self._layers)
-        total_overlap = sum(l.config.overlap for l in self._layers[1:])
+        total_overlap = sum(layer.config.overlap for layer in self._layers[1:])
         band_h = max(1, int(screen_h * (1.0 + total_overlap) / count))
 
         y = 0.0
@@ -230,7 +240,7 @@ class ScrollWidgetMixin:
         """Paint every layer onto this widget; called from the subclass's paint hook."""
         start = time.perf_counter()
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         painter.fillRect(self.rect(), self._bg_color)
 
         # Back to front
@@ -256,10 +266,10 @@ class ScrollWidgetMixin:
         # Hit test all layers from front to back
         for layer in reversed(self._layers):
             tile = layer.hit_test(event.position().x(), event.position().y())
-            if tile and event.button() == Qt.LeftButton:
+            if tile and event.button() == Qt.MouseButton.LeftButton:
                 logger.info("Clicked tile: %s", tile.describe())
                 return
-            if (tile and event.button() == Qt.MiddleButton
+            if (tile and event.button() == Qt.MouseButton.MiddleButton
                     and self._settings.get("archive on middle click")):
                 if Path(tile.meta_tile.resource_filename).is_file():
                     self._archive(tile.meta_tile.resource_filename)
@@ -371,7 +381,7 @@ class GLEndlessScrollWidget(ScrollWidgetMixin, QOpenGLWidget):
         surface_format.setSwapInterval(1)  # vsync: the swap waits for the display, which paces the loop
         self.setFormat(surface_format)
         # paintGL draws the whole frame, so Qt needn't clear or keep the old one
-        self.setUpdateBehavior(QOpenGLWidget.NoPartialUpdate)
+        self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.NoPartialUpdate)
 
     def _start_animation(self) -> None:
         """

@@ -348,7 +348,7 @@ def test_strip_removed_releases_everything(qapp, solid_type, clock, use_settings
 
 
 def test_no_transition_swaps_instantly(qapp, solid_type, clock, use_settings):
-    strip, old, new = swapped_strip(solid_type, clock, use_settings, seconds=0.0)
+    _strip, old, new = swapped_strip(solid_type, clock, use_settings, seconds=0.0)
     assert new.transition is None and old.removed_called
 
 

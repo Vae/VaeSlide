@@ -77,7 +77,7 @@ class AssetLoader:
         image = self._image_cache.get_image(path)
         if image is None:
             return None
-        scaled = image.scaledToHeight(height, Qt.SmoothTransformation)
+        scaled = image.scaledToHeight(height, Qt.TransformationMode.SmoothTransformation)
         if transform is not None:
             scaled = transform(scaled)
         return scaled

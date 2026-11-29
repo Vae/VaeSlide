@@ -70,7 +70,7 @@ class TileSwapper:
         if tile.right <= 0 or tile.x >= screen_width:
             tile.visible_since = None  # off screen: restart the clock when it comes back
             return False
-        if tile.visible_since is None:
+        if tile.visible_since is None or tile.swap_after is None:
             self.start_clock(tile, now, swap_min, swap_max)
             return False
         if now - tile.visible_since < tile.swap_after:

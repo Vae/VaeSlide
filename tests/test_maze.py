@@ -1,5 +1,6 @@
 """Maze generators and the TileMaze lifecycle."""
 
+import itertools
 import random
 from collections import deque
 
@@ -91,11 +92,11 @@ def test_scanner_entries(use_settings):
 # TileMaze lifecycle
 # ----------------------------------------------------------------------
 def make_maze(use_settings, **overrides) -> TileMaze:
-    section = {"maze size": [6, 4], "speed": 1000, "solve": True,
+    section = {"count": 1, "maze size": [6, 4], "speed": 1000, "solve": True,
                "hold seconds": 2.0, "flash seconds": 1.0, "algorithm": "prim"}
     section.update(overrides)
     use_settings({"tile maze": section})
-    meta = TileMazeScanner().scan(None)[0] if maze_config().count else None
+    meta = TileMazeScanner().scan(None)[0]
     return TileMaze(meta, 0.0, 120, TileContext())
 
 
@@ -130,7 +131,7 @@ def test_maze_generates_solves_flashes_then_allows_swap(qapp, use_settings):
     assert maze._phase == "flash"
     path = maze._solution
     assert path[0] == maze.start and path[-1] == maze.end
-    for a, b in zip(path, path[1:]):
+    for a, b in itertools.pairwise(path):
         assert b in maze._links[a], "solution must follow carved passages"
     assert not maze.can_swap()  # flashing
 

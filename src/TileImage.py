@@ -123,6 +123,7 @@ class TileImage(Tile):
     def __init__(self, meta_tile: MetaTile, x: float, h: int, ctx: TileContext):
         self._masking_enabled = False
         super().__init__(meta_tile, x, h, ctx)
+        assert ctx.asset_loader is not None, "image tiles need an AssetLoader in their TileContext"
         self._asset_loader = ctx.asset_loader
         self._pixmap: Optional[QPixmap] = None
         self._removed = False

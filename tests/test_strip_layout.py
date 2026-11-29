@@ -1,5 +1,6 @@
 """HorizontalStrip filling and culling in both scroll directions."""
 
+import itertools
 import random
 
 import pytest
@@ -13,7 +14,7 @@ def assert_contiguous(strip, gap):
     tiles = strip.tiles
     xs = [t.x for t in tiles]
     assert xs == sorted(xs), "tiles must stay sorted by x"
-    for a, b in zip(tiles, tiles[1:]):
+    for a, b in itertools.pairwise(tiles):
         assert b.x == pytest.approx(a.right + gap), "tiles must be exactly one gap apart"
 
 

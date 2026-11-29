@@ -3,7 +3,7 @@ import functools
 import json
 import logging
 import os
-from typing import Any, Callable, Optional, TypeVar
+from typing import Any, Callable, ClassVar, Optional, TypeVar
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +56,7 @@ class SettingsSection:
             logger.error("Setting \"%s\" must be [min, max] numbers, got %r. Using default %r.",
                          self._name(key), value, default)
             parsed = _parse_range(default)
+            assert parsed is not None, f"invalid default for {key!r}"
         return parsed
 
     def section(self, key: str) -> "SettingsSection":
@@ -78,7 +79,7 @@ class Settings(SettingsSection):
     key by key, so a section only needs the keys it overrides.
     """
 
-    DEFAULTS: dict[str, Any] = {
+    DEFAULTS: ClassVar[dict[str, Any]] = {
         "archive on middle click": True,
         "archive directory": None,  # must be set in settings.json for archiving to work
         "global speed": 1.0,  # multiplier applied to every layer's speed

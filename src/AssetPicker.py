@@ -68,8 +68,11 @@ class AssetPicker:
 
     def alternatives(self, meta_tile: MetaTile) -> List[MetaTile]:
         """Other assets with exactly the same aspect ratio (a different file), for in-place swaps."""
+        key = aspect_key(meta_tile)
+        if key is None:
+            return []
         return [
-            mt for mt in self._by_aspect.get(aspect_key(meta_tile), [])
+            mt for mt in self._by_aspect.get(key, [])
             if mt is not meta_tile and mt.resource_filename != meta_tile.resource_filename
         ]
 

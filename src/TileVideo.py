@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from PySide6 import QtCore
-from PySide6.QtCore import QUrl, Qt
+from PySide6.QtCore import QUrl
 from PySide6.QtMultimedia import QMediaPlayer, QVideoSink
 
 from PySide6.QtGui import QPainter, QImage
@@ -46,7 +46,7 @@ def video_config() -> VideoConfig:
     )
 
 
-def get_video_dim(file_path: str, media_cache: MediaCache = None):
+def get_video_dim(file_path: str, media_cache: Optional[MediaCache] = None):
     if media_cache:
         cached = media_cache.get_dimensions(file_path)
         if cached:

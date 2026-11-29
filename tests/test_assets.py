@@ -254,7 +254,7 @@ def test_registry_entries_are_consistent():
     assert set(TILE_TYPES) == {"image", "video", "maze", "3d pipes"}
     for name, cls in TILE_TYPES.items():
         assert cls.TYPE == name
-        assert issubclass(cls.SCANNER, AssetScanner)
+        assert cls.SCANNER is not None and issubclass(cls.SCANNER, AssetScanner)
 
 
 def test_create_tile_uses_the_registry(tile_type):

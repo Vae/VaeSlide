@@ -33,7 +33,7 @@ def install(level: int = logging.DEBUG, crash_log_path: str = "crash.log") -> No
 
     # Dumps the Python stack of ALL threads on SIGSEGV/SIGABRT/etc.
     if _crash_log is None:
-        _crash_log = open(crash_log_path, "a", buffering=1)
+        _crash_log = open(crash_log_path, "a", buffering=1)  # noqa: SIM115 -- stays open for faulthandler
         faulthandler.enable(file=_crash_log, all_threads=True)
     # Optional: dump all stacks every 60s, which helps if it hangs rather than crashes
     # faulthandler.dump_traceback_later(60, repeat=True, file=_crash_log)
@@ -41,7 +41,7 @@ def install(level: int = logging.DEBUG, crash_log_path: str = "crash.log") -> No
     # Make sure uncaught exceptions in any thread are logged
     sys.excepthook = lambda *a: logging.critical("Uncaught", exc_info=a)
     threading.excepthook = lambda args: logging.critical(
-        "Uncaught in thread %s", args.thread, exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
+        "Uncaught in thread %s", args.thread, exc_info=args.exc_value)  # carries its own __traceback__
 
     QtCore.qInstallMessageHandler(_qt_handler)
 

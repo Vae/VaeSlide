@@ -12,6 +12,7 @@ Cells are (col, row) tuples. Every algorithm produces a perfect maze (a
 spanning tree), so there is exactly one path between any two cells.
 """
 
+import itertools
 import random
 from typing import Callable, Dict, Iterator, List, Tuple
 
@@ -142,7 +143,7 @@ def wilson(cols: int, rows: int, rng: random.Random) -> Iterator[Event]:
                 index[nxt] = len(path)
                 path.append(nxt)
             current = nxt
-        for a, b in zip(path, path[1:]):
+        for a, b in itertools.pairwise(path):
             visited.add(a)
             yield ("link", b, a)  # grow from the maze outward
 

@@ -1,7 +1,9 @@
 """Tile3DPipes: growth rules, cycles and resets, never swapping, and rendering."""
 
+import itertools
 import random
 import types
+from typing import Any
 
 import pytest
 from PySide6.QtGui import QColor, QImage, QPainter
@@ -9,13 +11,14 @@ from PySide6.QtGui import QColor, QImage, QPainter
 import src.HorizontalStrip as strip_module
 from src.Settings import Settings
 from src.Tile import TileContext
-from src.Tile3DPipes import DIRECTIONS, Tile3DPipes, Tile3DPipesScanner, pipes_config
+from src.Tile3DPipes import Tile3DPipes, Tile3DPipesScanner, pipes_config
 from helpers import make_strip
 
 SMALL = {"grid size": [6, 4, 4], "speed": 100, "pipes per cycle": 3, "fill": 0.5, "hold seconds": 2}
 
 
-def make_pipes(use_settings, seed=0, h=120, **overrides) -> Tile3DPipes:
+def make_pipes(use_settings, seed: int = 0, h: int = 120, /, **overrides: Any) -> Tile3DPipes:
+    """Overrides are "tile 3d pipes" keys; seed and h are positional so a ** dict can't bind them."""
     section = dict(SMALL, **overrides)
     use_settings({"tile 3d pipes": section})
     meta = Tile3DPipesScanner().scan(None)[0]
@@ -66,7 +69,7 @@ def test_pipes_grow_through_free_neighbouring_cells(use_settings, seed):
     for prim in tile.primitives:
         if prim[0] == "pipe":
             a, b = prim[1], prim[2]
-            assert sum(abs(p - q) for p, q in zip(a, b)) == 1, "segments join neighbouring cells"
+            assert sum(abs(p - q) for p, q in zip(a, b, strict=True)) == 1, "segments join neighbouring cells"
             used.append(b)
         for cell in prim[1:3] if prim[0] == "pipe" else prim[1:2]:
             assert 0 <= cell[0] < gx and 0 <= cell[1] < gy and 0 <= cell[2] < gz
@@ -109,7 +112,7 @@ def test_turn_chance_zero_goes_straight_until_blocked(use_settings):
             break
         if tile.pipe.direction != direction:
             # Only allowed when the way ahead was blocked or off the grid
-            ahead = tuple(c + d for c, d in zip(before, direction))
+            ahead = (before[0] + direction[0], before[1] + direction[1], before[2] + direction[2])
             assert ahead in tile.occupied or not tile._inside(ahead)
             direction = tile.pipe.direction
 
@@ -120,10 +123,10 @@ def test_joints_mark_turns(use_settings):
         tile.step(0.0)
     segments = [p for p in tile.primitives if p[0] == "pipe"]
     balls = {p[1] for p in tile.primitives if p[0] == "ball"}
-    for s1, s2 in zip(segments, segments[1:]):
+    for s1, s2 in itertools.pairwise(segments):
         if s1[2] == s2[1]:  # same pipe, consecutive segments
-            d1 = tuple(b - a for a, b in zip(s1[1], s1[2]))
-            d2 = tuple(b - a for a, b in zip(s2[1], s2[2]))
+            d1 = tuple(b - a for a, b in zip(s1[1], s1[2], strict=True))
+            d2 = tuple(b - a for a, b in zip(s2[1], s2[2], strict=True))
             if d1 != d2:
                 assert s1[2] in balls, "every turn has a joint"
 

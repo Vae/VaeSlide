@@ -150,6 +150,13 @@ The tests run offscreen, where there's no OpenGL, so the GL tests are skipped. T
 $env:QT_QPA_PLATFORM='windows'; .venv\Scripts\python -m pytest
 ```
 
+Lint and type checks, configured in `pyproject.toml` (installed by `requirements-dev.txt`):
+
+```
+.venv\Scripts\ruff check
+.venv\Scripts\pyright
+```
+
 ## Future features
 - More tile shaders and shader transitions
 - Text composing with the ability to fetch text from external sources

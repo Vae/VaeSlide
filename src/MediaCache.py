@@ -7,7 +7,7 @@ logger = logging.getLogger(__name__)
 
 class MediaCache:
     """
-    Persistent cache for media dimensions (width, height) to avoid 
+    Persistent cache for media dimensions (width, height) to avoid
     expensive file loading during startup.
     """
 

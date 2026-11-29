@@ -8,7 +8,7 @@ VaeSlide / VaeScroll: a scrolling screensaver written in Python with PySide6. Im
 
 ## Running
 
-There is no build step or linter config. `requirements.txt` pins only what the app imports: `PySide6-Essentials` and `PySide6-Addons` (not the `PySide6` meta-package, which would add the unused QtWebEngine and QtPdf), numpy, pillow and moviepy. `requirements-dev.txt` includes it and adds pytest. When adding an import from a new Qt module, check which wheel ships it. Dependencies are installed in `.venv`.
+There is no build step. `requirements.txt` pins only what the app imports: `PySide6-Essentials` and `PySide6-Addons` (not the `PySide6` meta-package, which would add the unused QtWebEngine and QtPdf), numpy, pillow and moviepy. `requirements-dev.txt` includes it and adds pytest, ruff and pyright. When adding an import from a new Qt module, check which wheel ships it. Dependencies are installed in `.venv`.
 
 Run from the repo root as a module, because every import is written as `from src.X import ...`:
 
@@ -16,6 +16,21 @@ Run from the repo root as a module, because every import is written as `from src
 .venv\Scripts\python -m src.VaeScroll            # --window is accepted; --speed <multiplier> overrides "global speed"
                                                  # --renderer opengl|raster overrides "renderer"; --frame-stats logs fps and paint time
 ```
+
+## Checks
+
+`pyproject.toml` configures both; keep them at zero findings:
+
+```
+.venv\Scripts\ruff check                 # lint; --fix applies the safe fixes
+.venv\Scripts\pyright                    # type check (standard mode) of src and tests
+```
+
+- Ruff doesn't sort imports or enforce line length.
+- pyright checks `src` fully. For `tests` it turns off the attribute and Optional rules, because tests use fakes and read values that are None until a swap.
+- In `src`, narrow an Optional with an early return or an `assert x is not None` that states the invariant. Use `# pyright: ignore[rule]` only for a stub gap, with a comment saying so (see `float_texture`).
+- Use scoped Qt enum names (`Qt.MouseButton.LeftButton`, not `Qt.LeftButton`); the PySide6 stubs only know those.
+- `ScrollWidgetMixin` derives from `QWidget` for the type checker only (`TYPE_CHECKING`); at runtime its Qt base still comes from each subclass.
 
 ## Tests
 

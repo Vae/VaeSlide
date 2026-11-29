@@ -7,8 +7,8 @@ The GL tests skip under the default offscreen platform; run them with
 """
 
 import random
+from typing import Any
 
-import numpy as np
 import pytest
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor
@@ -27,7 +27,7 @@ CANVAS = (W + 2 * X, H + 2 * Y)
 
 def all_on(use_settings, **overrides):
     """Every shader enabled with chance 1, plus per-shader overrides, e.g. water_drop={"seconds": 1}."""
-    section = {"enabled": True}
+    section: dict[str, Any] = {"enabled": True}
     for name in TILE_SHADERS:
         section[name] = {"enabled": True, "chance": 1.0, **overrides.get(name.replace(" ", "_"), {})}
     use_settings({"tile shaders": section})
@@ -227,7 +227,7 @@ def colour(image, x, y) -> tuple:
 
 
 def close(a: tuple, b: tuple, tolerance=6) -> bool:
-    return all(abs(p - q) <= tolerance for p, q in zip(a, b))
+    return all(abs(p - q) <= tolerance for p, q in zip(a, b, strict=True))
 
 
 # Pixel centres of the four quadrants, in canvas coordinates

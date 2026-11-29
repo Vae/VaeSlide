@@ -108,7 +108,7 @@ class TileMazeScanner(AssetScanner):
 
     NEEDS_PATH = False
 
-    def scan(self, media_cache: MediaCache, path: Optional[str] = None, depth: Optional[int] = 0) -> list[MetaTile]:
+    def scan(self, media_cache: Optional[MediaCache], path: Optional[str] = None, depth: Optional[int] = 0) -> list[MetaTile]:
         cfg = maze_config()
         # The aspect ratio of the drawn maze: cols cells plus one extra wall
         f = cfg.wall_size
@@ -253,7 +253,7 @@ class TileMaze(Tile):
     def tick(self, now: float, visible: bool) -> None:
         self._now = now
         if self._phase == "flash":
-            if now >= self._flash_until:
+            if self._flash_until is not None and now >= self._flash_until:
                 self._finish(now)
             return
         if self._phase == "done":
@@ -366,7 +366,7 @@ class TileMaze(Tile):
         Only swap a finished maze: after the solution has stopped flashing, and
         at least "hold seconds" after the maze (and its solution) completed.
         """
-        return (self._done_at is not None
+        return (self._done_at is not None and self._finished_at is not None
                 and self._now - self._finished_at >= self._cfg.hold_seconds)
 
     def set_height(self, target_h: int):
@@ -382,7 +382,7 @@ class TileMaze(Tile):
             return
 
         # Flash: blank the solution path on the "off" half of each cycle
-        if self._phase == "flash" and int((self._flash_until - self._now) * FLASH_HZ * 2) % 2 == 1:
+        if self._phase == "flash" and self._flash_until is not None and int((self._flash_until - self._now) * FLASH_HZ * 2) % 2 == 1:
             passage = self._colors["passage"]
             for block in self._solution_blocks:
                 painter.fillRect(self._block_rect(*block).translated(x, 0), passage)

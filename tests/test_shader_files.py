@@ -11,8 +11,7 @@ import logging
 import os
 
 import pytest
-from PySide6.QtCore import QRectF
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QImage
 
 import helpers
 from src import GLSupport, TileShaders, Transitions

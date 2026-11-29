@@ -120,7 +120,7 @@ class Tile3DPipesScanner(AssetScanner):
 
     NEEDS_PATH = False
 
-    def scan(self, media_cache: MediaCache, path: Optional[str] = None, depth: Optional[int] = 0) -> list[MetaTile]:
+    def scan(self, media_cache: Optional[MediaCache], path: Optional[str] = None, depth: Optional[int] = 0) -> list[MetaTile]:
         cfg = pipes_config()
         gx, gy, _ = cfg.size
         meta_tiles = [
@@ -211,7 +211,7 @@ class Tile3DPipes(Tile):
         return max(4, round(self._cfg.fill * total / self._cfg.pipes_per_cycle))
 
     def _inside(self, cell: Cell) -> bool:
-        return all(0 <= c < n for c, n in zip(cell, self._size))
+        return all(0 <= c < n for c, n in zip(cell, self._size, strict=True))
 
     def _free_directions(self, cell: Cell, exclude: Optional[Cell] = None) -> List[Cell]:
         out = []
@@ -248,6 +248,7 @@ class Tile3DPipes(Tile):
 
     def _end_pipe(self) -> None:
         pipe = self.pipe
+        assert pipe is not None
         self._add(("ball", pipe.head, JOINT_SCALE, pipe.color))  # end knob
         self.pipe = None
 
@@ -285,7 +286,7 @@ class Tile3DPipes(Tile):
 
     def tick(self, now: float, visible: bool) -> None:
         if self.phase == "hold":
-            if now >= self._hold_until:
+            if self._hold_until is not None and now >= self._hold_until:
                 self.cycles += 1
                 self._reset()
                 self._last_time = now
@@ -324,6 +325,7 @@ class Tile3DPipes(Tile):
     def draw(self, painter: QPainter) -> None:
         if self._dirty or self._image is None or self._image.height() != self._height:
             self._render()
+        assert self._image is not None  # _render() made it
         painter.drawImage(int(self.x), 0, self._image)
 
     def removed(self):
@@ -418,11 +420,12 @@ class Tile3DPipes(Tile):
         for slab in self._slabs:
             new = self._new_items.get(slab)
             layer = self._layers.get(slab)
-            if layer is not None and not new:
-                continue  # unchanged
-            if layer is not None and self._can_append(slab, new, project, radius):
-                self._paint_items(layer, new, project, radius)
-                continue
+            if layer is not None:
+                if not new:
+                    continue  # unchanged
+                if self._can_append(slab, new, project, radius):
+                    self._paint_items(layer, new, project, radius)
+                    continue
             if layer is None:
                 layer = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
                 self._layers[slab] = layer
@@ -463,7 +466,7 @@ class Tile3DPipes(Tile):
             s = -1.0 + 2.0 * i / steps
             facing = math.sqrt(max(0.0, 1.0 - s * s))
             normal = (s * nx, s * ny, -facing)
-            diffuse = max(0.0, sum(n * l for n, l in zip(normal, LIGHT)))
+            diffuse = max(0.0, sum(n * light for n, light in zip(normal, LIGHT, strict=True)))
             gradient.setColorAt(i / steps, _shade(color, diffuse, diffuse ** 24))
         painter.setBrush(QBrush(gradient))
 

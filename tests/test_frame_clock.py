@@ -1,5 +1,6 @@
 """FrameClock: even steps from noisy vsynced frame times, real time without vsync."""
 
+import itertools
 import random
 
 import pytest
@@ -31,7 +32,7 @@ def test_jittery_vsync_gives_exactly_even_steps():
     # timestamps; each one still belongs to its own refresh)
     rng = random.Random(1)
     times = [k * P + rng.uniform(-0.003, 0.003) for k in range(2000)]
-    steps = run(FrameClock(), [b - a for a, b in zip(times, times[1:])])
+    steps = run(FrameClock(), [b - a for a, b in itertools.pairwise(times)])
     assert all(s == pytest.approx(P) for s in steps)
 
 

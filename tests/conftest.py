@@ -7,6 +7,7 @@ overrides them), never the user's settings.json. Qt runs headless.
 
 import json
 import os
+from typing import ClassVar
 
 # Must be set before any Qt module creates the application
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -70,7 +71,7 @@ def tile_type(monkeypatch):
             allow = True
             multiplier = 1.0
             start_ready = True
-            created: list = []
+            created: ClassVar[list] = []
 
             def __init__(self, meta_tile, x, h, ctx):
                 super().__init__(meta_tile, x, h, ctx)

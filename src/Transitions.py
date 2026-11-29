@@ -135,7 +135,7 @@ class ShaderTransition(Transition):
             old_target.render(gl, old.paint, rect, state.scale, key=TileShaders.paint_key(old))
             new_target.render(gl, new.paint, rect, state.scale, key=TileShaders.paint_key(new))
             extra = self.extra_textures(new)
-            GLSupport.draw_quad(gl, program, state, (old_target.texture_id, new_target.texture_id) + extra,
+            GLSupport.draw_quad(gl, program, state, (old_target.texture_id, new_target.texture_id, *extra),
                                 set_uniforms)
         return True
 
@@ -166,9 +166,9 @@ class StarSwipeTransition(Transition):
 
     def __init__(self, points: Optional[int] = None, rng: Optional[random.Random] = None):
         self.points = points if points is not None else transition_config().star_points
-        rng = rng or random
-        self._start_angle = rng.uniform(0.0, 360.0)
-        self._spin = rng.choice((-1.0, 1.0))
+        r = rng or random  # the module's functions, so random.seed() still applies
+        self._start_angle = r.uniform(0.0, 360.0)
+        self._spin = r.choice((-1.0, 1.0))
 
     def star_path(self, rect: QRectF, progress: float) -> QPainterPath:
         """The star at `progress`, centred on `rect`. At 1 it covers the whole rect."""
@@ -243,9 +243,9 @@ class SpinTransition(Transition):
     MAX_SHADE = 0.6  # darkness when edge-on
 
     def __init__(self, rng: Optional[random.Random] = None):
-        rng = rng or random
-        self.axis = rng.choice((Qt.Axis.YAxis, Qt.Axis.XAxis))
-        self.direction = rng.choice((-1.0, 1.0))
+        r = rng or random  # the module's functions, so random.seed() still applies
+        self.axis = r.choice((Qt.Axis.YAxis, Qt.Axis.XAxis))
+        self.direction = r.choice((-1.0, 1.0))
 
     def draw(self, painter: QPainter, old: Tile, new: Tile, progress: float) -> None:
         angle = 180.0 * ease_in_out(progress)  # 0..180 degrees
@@ -420,6 +420,7 @@ class MaskTransition(ShaderTransition):
             GLSupport.defer_delete(self._mask_texture)
             self._mask_texture = GLSupport.float_texture(mask)
             self._mask_texture_of = mask
+        assert self._mask_texture is not None
         return (self._mask_texture.textureId(),)
 
     def set_uniforms(self, program, new: Tile, progress: float) -> None:

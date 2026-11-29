@@ -163,7 +163,7 @@ def test_only_same_aspect_ratio_assets_are_used(tile_type, clock):
     tile_type("fake")
     random.seed(6)
     # 1:1 squares and one 2:1 (also 200x100 == 400x200 reduced)
-    metas = square_metas(3) + [meta("wide", width=200, height=100), meta("wide2", width=400, height=200)]
+    metas = [*square_metas(3), meta("wide", width=200, height=100), meta("wide2", width=400, height=200)]
     strip = make_strip(metas, swap=(1.0, 1.0), margin=0)
     frame(strip, clock, 0.0)
     for step in range(1, 20):

@@ -101,7 +101,7 @@ def test_replacing_is_passed_to_can_select(tile_type):
     seen = []
     Fake.can_select = classmethod(lambda cls, replacing=None: seen.append(replacing) or True)
     sentinel = object()
-    picker_of(meta("a")).pick(replacing=sentinel)
+    picker_of(meta("a")).pick(replacing=sentinel)  # pyright: ignore[reportArgumentType] -- any object is passed through
     assert seen == [sentinel]
 
 

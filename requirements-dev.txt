@@ -1,3 +1,5 @@
-# The app's requirements plus what the tests need
+# The app's requirements plus what the tests and checks need
 -r requirements.txt
 pytest==9.2.0
+ruff==0.17.6
+pyright==1.1.414  # runs on Node.js; uses the installed one, or downloads its own on first run
