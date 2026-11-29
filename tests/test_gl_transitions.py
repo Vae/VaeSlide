@@ -16,17 +16,10 @@ from PySide6.QtGui import QColor, QImage
 import helpers
 from src import GLSupport, Transitions
 from src.Transitions import MaskTransition, ShaderTransition
-from src.VaeScroll import opengl_available
 from helpers import meta, mismatch, pixels
 
 W, H = 160, 90
 TILE_X, TILE_Y = 20, 5  # the tile sits away from the origin, with a translated painter, like in a layer
-
-
-@pytest.fixture
-def gl(qapp):
-    if not opengl_available():
-        pytest.skip("no OpenGL context on this platform (e.g. QT_QPA_PLATFORM=offscreen)")
 
 
 @pytest.fixture

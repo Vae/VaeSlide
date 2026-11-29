@@ -9,6 +9,7 @@ Usage (from the repo root):
     python -m src.VaeScroll             # fullscreen across all monitors
     python -m src.VaeScroll --window    # windowed mode for testing
     python -m src.VaeScroll --speed 2.0 # override "global speed" from settings.json
+    python -m src.VaeScroll --log-level debug
 """
 
 import argparse
@@ -454,34 +455,33 @@ def create_widget(renderer: Optional[str] = None, **kwargs) -> ScrollWidgetMixin
 # ======================================================================
 # Entry point
 # ======================================================================
-def main() -> None:
-    Diagnostics.install()
+LOG_LEVELS = ("debug", "info", "warning", "error")
 
+
+def main() -> None:
     parser = argparse.ArgumentParser(description="VaeSlide")
     parser.add_argument("--window", action="store_true",
-                        help="Run in a window instead of fullscreen (for testing)")
+                        help="Run in a 1280x720 window instead of fullscreen across every monitor")
     parser.add_argument("--speed", type=float, default=None,
                         help="Override \"global speed\" from settings.json (multiplier on every layer's speed)")
     parser.add_argument("--renderer", choices=("opengl", "raster"), default=None,
                         help="Override \"renderer\" from settings.json")
     parser.add_argument("--frame-stats", action="store_true",
                         help="Log fps and paint time every few seconds")
+    parser.add_argument("--log-level", choices=LOG_LEVELS, default="info",
+                        help="Lowest level of log messages to show (default: info)")
     args = parser.parse_args()
 
-    fullscreen = not args.window
-
-    # Temp for testing: force non-fullscreen
-    fullscreen = False
+    Diagnostics.install(level=getattr(logging, args.log_level.upper()))
 
     surface_format = QSurfaceFormat()
     surface_format.setSwapInterval(1)
     QSurfaceFormat.setDefaultFormat(surface_format)
 
-    # Force no-decoration for fullscreen
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(True)
 
-    widget = create_widget(args.renderer, fullscreen=fullscreen, speed_scale=args.speed,
+    widget = create_widget(args.renderer, fullscreen=not args.window, speed_scale=args.speed,
                            frame_stats=args.frame_stats)
 
     # Asset folders from assets.json (missing and "#"-disabled folders are skipped)

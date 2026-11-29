@@ -17,7 +17,6 @@ import helpers
 from src import GLSupport, TileShaders, Transitions
 from src.TileShaders import TILE_SHADERS, HueRotateShader, WaterDropShader, shaders_config
 from src.Transitions import MaskTransition, SpinTransition, StarSwipeTransition, ZoomTransition
-from src.VaeScroll import opengl_available
 from helpers import make_strip, meta, mismatch, pixels
 
 W, H = 160, 90
@@ -211,12 +210,6 @@ def test_without_gl_tiles_draw_plainly(qapp, use_settings, quad_type):
 # ----------------------------------------------------------------------
 # Drawing with OpenGL
 # ----------------------------------------------------------------------
-@pytest.fixture
-def gl(qapp):
-    if not opengl_available():
-        pytest.skip("no OpenGL context on this platform (e.g. QT_QPA_PLATFORM=offscreen)")
-
-
 def gl_image(paint):
     return helpers.render_gl(paint, CANVAS, (0, Y))
 

@@ -91,7 +91,7 @@ A path starting with `#` is skipped, and a folder that doesn't exist is skipped 
 
 ### Run
 
-Run from the repo root as a module:
+Run from the repo root as a module. It covers every monitor; use `--window` for a 1280x720 window instead.
 
 ```
 .venv\Scripts\python -m src.VaeScroll
@@ -102,7 +102,8 @@ Run from the repo root as a module:
 | `--speed <multiplier>` | Overrides `"global speed"` |
 | `--renderer opengl\|raster` | Overrides `"renderer"` |
 | `--frame-stats` | Logs fps and paint time every 5 seconds |
-| `--window` | Accepted; the app currently always runs windowed |
+| `--window` | Runs in a window instead of fullscreen |
+| `--log-level debug\|info\|warning\|error` | Lowest level of log messages shown (default `info`) |
 
 Any key, a drag, or a click on empty space quits.
 
@@ -146,10 +147,10 @@ Turning effects off:
 .venv\Scripts\python -m pytest
 ```
 
-The tests run offscreen, where there's no OpenGL, so the GL tests are skipped. To run them too, use the desktop platform:
+The tests run offscreen, where there's no OpenGL, so the GL tests are skipped (the summary says how many). To run them too, use `--gl`, which runs on the desktop platform and fails the GL tests if there's no OpenGL; `-m gl` runs only those:
 
 ```
-$env:QT_QPA_PLATFORM='windows'; .venv\Scripts\python -m pytest
+.venv\Scripts\python -m pytest --gl
 ```
 
 Lint and type checks, configured in `pyproject.toml` (installed by `requirements-dev.txt`):

@@ -2,15 +2,14 @@
 Shared fixtures.
 
 Every test runs against its own settings (built-in defaults unless the test
-overrides them), never the user's settings.json. Qt runs headless.
+overrides them), never the user's settings.json. Qt runs headless, where
+there's no OpenGL, so tests that take the `gl` fixture skip; `pytest --gl`
+runs on the desktop platform instead and fails them if GL is missing.
 """
 
 import json
 import os
 from typing import ClassVar
-
-# Must be set before any Qt module creates the application
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtWidgets import QApplication
@@ -20,6 +19,51 @@ from src.Settings import Settings, reset_config_caches
 from src.Tile import Tile
 from src.TileTypes import TILE_TYPES
 from src.TileVideo import TileVideo
+
+
+GL_SKIP_REASON = "no OpenGL context on this platform (e.g. QT_QPA_PLATFORM=offscreen)"
+
+
+def pytest_addoption(parser):
+    parser.addoption("--gl", action="store_true",
+                     help="Run on the desktop platform so the GL tests run; fail them if there's no OpenGL.")
+
+
+def pytest_configure(config):
+    # Before any test creates the QApplication. An explicit QT_QPA_PLATFORM always wins.
+    if not config.getoption("--gl"):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+
+def pytest_collection_modifyitems(config, items):
+    # `pytest -m gl` selects the GL tests, `-m "not gl"` the rest
+    for item in items:
+        if "gl" in getattr(item, "fixturenames", ()):
+            item.add_marker(pytest.mark.gl)
+
+
+def pytest_terminal_summary(terminalreporter, exitstatus, config):
+    skipped = [r for r in terminalreporter.stats.get("skipped", [])
+               if isinstance(r.longrepr, tuple) and GL_SKIP_REASON in r.longrepr[2]]
+    if skipped:
+        terminalreporter.write_line(
+            f"{len(skipped)} GL test(s) skipped: no OpenGL here. Run `pytest --gl` on a desktop to include them.",
+            yellow=True)
+
+
+@pytest.fixture(scope="session")
+def gl_available(qapp) -> bool:
+    from src.VaeScroll import opengl_available
+    return opengl_available()
+
+
+@pytest.fixture
+def gl(request, gl_available):
+    """Take this in any test that needs an OpenGL context: it skips without one, or fails under --gl."""
+    if not gl_available:
+        if request.config.getoption("--gl"):
+            pytest.fail(f"--gl was given, but there is {GL_SKIP_REASON}")
+        pytest.skip(GL_SKIP_REASON)
 
 
 @pytest.fixture(scope="session")

@@ -64,9 +64,7 @@ def test_renderer_setting_selects_the_widget(qapp, use_settings):
         w.close()
 
 
-def test_opengl_widget_paints(qapp, use_settings):
-    if not VaeScroll.opengl_available():
-        pytest.skip("no OpenGL context on this platform (e.g. QT_QPA_PLATFORM=offscreen)")
+def test_opengl_widget_paints(qapp, gl, use_settings):
     use_settings({"tile maze": {"count": 4, "maze size": [8, 5], "speed": 500}})
     w = VaeScroll.GLEndlessScrollWidget(fullscreen=False, layers=[LayerConfig(speed=3.0)])
     try:

@@ -1,6 +1,6 @@
 # Lint, type check and tests on every push and pull request.
 # The tests run offscreen (tests/conftest.py), where there's no OpenGL, so the
-# GL tests skip here; run them locally with QT_QPA_PLATFORM=windows.
+# GL tests skip here; run them locally with `pytest --gl`.
 name: CI
 
 on:

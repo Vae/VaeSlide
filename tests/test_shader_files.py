@@ -18,7 +18,6 @@ from src import GLSupport, TileShaders, Transitions
 from src.GLSupport import SOURCE_NUMBER_BASE, compose_source, shader_path
 from src.Transitions import ShaderTransition, TRANSITIONS
 from src.TileShaders import TILE_SHADERS
-from src.VaeScroll import opengl_available
 from helpers import meta, pixels
 
 W, H = 64, 36
@@ -86,12 +85,6 @@ def test_precompile_lists_follow_the_settings(use_settings):
 # ----------------------------------------------------------------------
 # With GL
 # ----------------------------------------------------------------------
-@pytest.fixture
-def gl(qapp):
-    if not opengl_available():
-        pytest.skip("no OpenGL context on this platform (e.g. QT_QPA_PLATFORM=offscreen)")
-
-
 @pytest.fixture
 def reload_now(monkeypatch):
     monkeypatch.setattr(GLSupport, "RELOAD_SECONDS", 0.0)
