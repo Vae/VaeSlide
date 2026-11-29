@@ -30,6 +30,7 @@ Run from the repo root as a module, because every import is written as `from src
 - pyright checks `src` fully. For `tests` it turns off the attribute and Optional rules, because tests use fakes and read values that are None until a swap.
 - In `src`, narrow an Optional with an early return or an `assert x is not None` that states the invariant. Use `# pyright: ignore[rule]` only for a stub gap, with a comment saying so (see `float_texture`).
 - Use scoped Qt enum names (`Qt.MouseButton.LeftButton`, not `Qt.LeftButton`); the PySide6 stubs only know those.
+- CI (`.github/workflows/ci.yml`) runs ruff, pyright and offscreen pytest on `windows-latest` for pushes to `master` and pull requests. It has no GPU, so GL tests skip there; run them locally after GL changes. pyright gets `--pythonpath` because the runner has no `.venv`.
 - `ScrollWidgetMixin` derives from `QWidget` for the type checker only (`TYPE_CHECKING`); at runtime its Qt base still comes from each subclass.
 
 ## Tests

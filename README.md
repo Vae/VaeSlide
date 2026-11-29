@@ -1,5 +1,7 @@
 # VaeScroll: Not just a slideshow, a sliding slideshow!
 
+[![CI](https://github.com/Vae/VaeSlide/actions/workflows/ci.yml/badge.svg)](https://github.com/Vae/VaeSlide/actions/workflows/ci.yml)
+
 A scrolling screensaver written in Python with PySide6. Images, videos and procedurally generated scenes scroll sideways across several parallax layers. Tiles swap in place through animated transitions, and on the OpenGL renderer they can pick up GPU shader effects.
 
 ### Why?
@@ -156,6 +158,8 @@ Lint and type checks, configured in `pyproject.toml` (installed by `requirements
 .venv\Scripts\ruff check
 .venv\Scripts\pyright
 ```
+
+GitHub Actions runs all three (ruff, pyright and the offscreen tests) on Windows for every push to `master` and every pull request. The runners have no GPU, so the GL tests only run locally.
 
 ## Future features
 - More tile shaders and shader transitions
