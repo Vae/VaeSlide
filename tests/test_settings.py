@@ -107,18 +107,22 @@ def test_section_config_caches_until_reset(use_settings):
 # ----------------------------------------------------------------------
 # "layers"
 # ----------------------------------------------------------------------
-def test_layers_parse_speed_overlap_and_pool(caplog):
+def test_layers_parse_speed_overlap_and_pools(caplog):
     from src.ScrollLayer import LayerConfig, parse_layer_configs
     layers = parse_layer_configs([
         {"speed": 0.5},
         {"speed": 2, "overlap": 0.1, "pool": " front "},
-        {"speed": 1, "pool": ""},   # invalid pool: the layer is skipped with an error
-        {"overlap": 0.1},           # no speed
+        {"speed": 1, "pool": ["back", " front", "back"]},  # several pools, each kept once
+        {"speed": 1, "pool": ""},          # invalid pools: the layer is skipped with an error
+        {"speed": 1, "pool": []},
+        {"speed": 1, "pool": ["back", 3]},
+        {"overlap": 0.1},                  # no speed
         "not an object",
     ])
-    assert layers == [LayerConfig(speed=0.5), LayerConfig(speed=2.0, overlap=0.1, pool="front")]
-    assert caplog.text.count("Skipping invalid layer") == 3
-    assert "\"pool\" must be a non-empty name" in caplog.text
+    assert layers == [LayerConfig(speed=0.5), LayerConfig(speed=2.0, overlap=0.1, pools=("front",)),
+                      LayerConfig(speed=1.0, pools=("back", "front"))]
+    assert caplog.text.count("Skipping invalid layer") == 5
+    assert caplog.text.count("\"pool\" must be a pool name or a non-empty list of them") == 3
 
 
 def test_layers_parse_types(caplog):

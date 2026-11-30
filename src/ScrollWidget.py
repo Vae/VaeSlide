@@ -136,21 +136,22 @@ class ScrollWidgetMixin(_MixinBase):
     # Layer management
     # ------------------------------------------------------------------
     def build_layers(self, assets: AssetPools) -> None:
-        """Give every layer the assets of its pool and types (see AssetLibrary.load_asset_pools)."""
+        """Give every layer the assets of its pools and types (see AssetLibrary.load_asset_pools)."""
         for index, layer in enumerate(self._layers):
-            pool, types = layer.config.pool, layer.config.types
-            if pool is not None and pool not in assets.pools:
-                logger.warning("Layer %d: no assets.json source has pool %r (known: %s); "
-                               "it gets only the procedural tiles.",
-                               index, pool, ", ".join(map(repr, assets.pools)) or "none")
+            pools, types = layer.config.pools, layer.config.types
+            unknown_pools = [p for p in pools or () if p not in assets.pools]
+            if unknown_pools:
+                logger.warning("Layer %d: no assets.json source has pool %s (known: %s); "
+                               "it adds only the procedural tiles.", index,
+                               ", ".join(map(repr, unknown_pools)), ", ".join(map(repr, assets.pools)) or "none")
             unknown = [t for t in types or () if t not in TILE_TYPES]
             if unknown:
                 logger.warning("Layer %d: unknown tile type(s) %s in \"types\" (known: %s).",
                                index, ", ".join(map(repr, unknown)), ", ".join(map(repr, TILE_TYPES)))
-            meta_tiles = assets.for_layer(pool, types)
+            meta_tiles = assets.for_layer(pools, types)
             if not meta_tiles:
                 logger.warning("Layer %d has no assets to show%s%s.", index,
-                               f" in pool {pool!r}" if pool is not None else "",
+                               f" in pools {list(pools)}" if pools is not None else "",
                                f" of types {list(types)}" if types is not None else "")
             layer.set_meta_tiles(meta_tiles)
         self._layout_layers()

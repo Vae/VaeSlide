@@ -198,22 +198,37 @@ def test_sources_fill_their_named_pools(pooled_folders, media_cache):
     assert image_names(assets.pools["front"]) == ["c.png"]
     assert image_names(assets.all) == ["a.png", "b.png", "c.png", "d.png"]
     assert assets.for_layer(None) is assets.all
-    assert assets.for_layer("back") is assets.pools["back"]
+    assert assets.for_layer(["back"]) is assets.pools["back"]
     # The procedural tiles are in every pool, and an unknown pool has only those
     for pool in assets.pools.values():
         assert pool[-len(assets.procedural):] == assets.procedural
-    assert assets.for_layer("typo") == assets.procedural
+    assert assets.for_layer(["typo"]) == assets.procedural
+
+
+def test_a_layer_can_combine_pools(pooled_folders, media_cache):
+    root = pooled_folders
+    assets = load_asset_pools([
+        AssetSource("image", posix(root / "sky"), 0, "back"),
+        AssetSource("image", posix(root / "sky"), 0, "middle"),  # the same files in a second pool
+        AssetSource("image", posix(root / "people"), 0, "front"),
+    ], media_cache)
+    combined = assets.for_layer(["back", "middle", "front", "typo"])
+    assert image_names(combined) == ["a.png", "b.png", "c.png"]
+    # Each asset once, procedural tiles included, so nothing gets double odds
+    assert len({id(m) for m in combined}) == len(combined)
+    assert {id(m) for m in assets.procedural} <= {id(m) for m in combined}
+    assert image_names(assets.for_layer(["front", "back"], ["image"])) == ["a.png", "b.png", "c.png"]
 
 
 def test_layer_types_filter_the_pool(pooled_folders, media_cache):
     root = pooled_folders
     assets = load_asset_pools([AssetSource("image", posix(root / "sky"), 0, "back")], media_cache)
     procedural = {m.type for m in assets.procedural}
-    assert {m.type for m in assets.for_layer("back", ["image"])} == {"image"}
-    assert {m.type for m in assets.for_layer("back", list(procedural))} == procedural  # no images
+    assert {m.type for m in assets.for_layer(["back"], ["image"])} == {"image"}
+    assert {m.type for m in assets.for_layer(["back"], list(procedural))} == procedural  # no images
     assert {m.type for m in assets.for_layer(None, ["image", "video"])} == {"image"}
     assert assets.for_layer(None, []) == []
-    assert assets.for_layer("back", None) is assets.pools["back"]
+    assert assets.for_layer(["back"], None) is assets.pools["back"]
 
 
 def test_a_file_in_two_pools_is_one_meta_tile(pooled_folders, media_cache, caplog):

@@ -2,9 +2,9 @@
 Collects the MetaTiles the strips pick from, grouped into pools.
 
 Each assets.json source is scanned by its tile type's scanner. A source with
-a "pool" name goes into that pool; a layer in settings.json with the same
-"pool" shows only that pool. A layer without a "pool" shows every asset,
-pooled or not. The procedural types (e.g. mazes), which have no source, are
+a "pool" name goes into that pool; a layer in settings.json whose "pool"
+names it (one name or a list) shows only those pools. A layer without a
+"pool" shows every asset, pooled or not. The procedural types (e.g. mazes), which have no source, are
 in every pool.
 
 Each file gets one MetaTile, even when sources in different pools both
@@ -19,7 +19,7 @@ AssetScanner, so AssetScanner can't import the tile registry back.
 import logging
 import os
 from dataclasses import dataclass, field
-from typing import Collection, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Collection, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from src.AppPaths import app_file
 from src.AssetScanner import AssetSource
@@ -39,13 +39,25 @@ class AssetPools:
     pools: Dict[str, List[MetaTile]] = field(default_factory=dict)  # pool name -> its assets
     procedural: List[MetaTile] = field(default_factory=list)  # in `all` and in every pool
 
-    def for_layer(self, pool: Optional[str], types: Optional[Collection[str]] = None) -> List[MetaTile]:
+    def for_layer(self, pools: Optional[Sequence[str]],
+                  types: Optional[Collection[str]] = None) -> List[MetaTile]:
         """
         The assets a layer with these "pool" and "types" settings picks from:
-        everything for no pool, otherwise that pool (an unknown pool has only
-        the procedural tiles), then only the given tile types, if any.
+        everything for no pools, otherwise those pools combined (an unknown
+        pool has only the procedural tiles), then only the given tile types,
+        if any. An asset in several of the pools is listed once, so it keeps
+        its normal odds.
         """
-        assets = self.all if pool is None else self.pools.get(pool, self.procedural)
+        if pools is None:
+            assets = self.all
+        elif len(pools) == 1:
+            assets = self.pools.get(pools[0], self.procedural)
+        else:
+            combined: Dict[int, MetaTile] = {}  # by identity, in order
+            for name in pools:
+                for meta_tile in self.pools.get(name, self.procedural):
+                    combined.setdefault(id(meta_tile), meta_tile)
+            assets = list(combined.values())
         if types is None:
             return assets
         allowed = set(types)

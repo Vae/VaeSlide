@@ -52,15 +52,17 @@ def test_each_layer_gets_its_pool(qapp, tile_type, caplog):
     assets = AssetPools(all=[back, front, shared, maze],
                         pools={"back": [back, maze], "front": [front, maze]}, procedural=[maze])
     w = EndlessScrollWidget(fullscreen=False, layers=[
-        LayerConfig(speed=1.0, pool="back"), LayerConfig(speed=1.0, pool="front"),
-        LayerConfig(speed=1.0), LayerConfig(speed=1.0, pool="typo")])
+        LayerConfig(speed=1.0, pools=("back",)), LayerConfig(speed=1.0, pools=("front",)),
+        LayerConfig(speed=1.0), LayerConfig(speed=1.0, pools=("typo",)),
+        LayerConfig(speed=1.0, pools=("back", "front"))])
     try:
         w._timer.stop()
         with caplog.at_level(logging.WARNING):
             w.build_layers(assets)
         pools = [{m.resource_filename for m in layer.layout.picker._assets} for layer in w._layers]
         assert pools == [{"back.png", "maze:0"}, {"front.png", "maze:0"},
-                         {"back.png", "front.png", "shared.png", "maze:0"}, {"maze:0"}]
+                         {"back.png", "front.png", "shared.png", "maze:0"}, {"maze:0"},
+                         {"back.png", "front.png", "maze:0"}]
         assert "Layer 3: no assets.json source has pool 'typo' (known: 'back', 'front')" in caplog.text
     finally:
         w._asset_loader.shutdown()
@@ -73,7 +75,7 @@ def test_layer_types_filter_what_a_layer_shows(qapp, tile_type, caplog):
     a, b = meta("a.png"), meta("b.png", type="other")
     assets = AssetPools(all=[a, b], pools={"back": [a, b]})
     w = EndlessScrollWidget(fullscreen=False, layers=[
-        LayerConfig(speed=1.0, types=("other",)), LayerConfig(speed=1.0, pool="back", types=("fake",)),
+        LayerConfig(speed=1.0, types=("other",)), LayerConfig(speed=1.0, pools=("back",), types=("fake",)),
         LayerConfig(speed=1.0, types=("hologram",))])
     try:
         w._timer.stop()

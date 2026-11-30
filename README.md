@@ -91,25 +91,27 @@ A path starting with `#` is skipped, and a folder that doesn't exist is skipped 
 
 #### Different pictures per layer
 
-Give sources a `"pool"` name, and give a layer in `settings.json` the same `"pool"` to show only those:
+Give sources a `"pool"` name, and give a layer in `settings.json` the same `"pool"` to show only those. A layer can also list several pools:
 
 ```jsonc
 // assets.json
 {"sources": [
   {"type": "image", "path": "C:/Pictures/skies",  "pool": "back"},
   {"type": "image", "path": "C:/Pictures/people", "pool": "front"},
+  {"type": "image", "path": "C:/Pictures/pets",   "pool": "pets"},
   {"type": "video", "path": "C:/Videos/loops"}
 ]}
 
 // settings.json
 {"layers": [
   {"speed": 0.5, "pool": "back"},
-  {"speed": 2.0, "overlap": 0.1, "pool": "front", "types": ["image"]},
+  {"speed": 2.0, "overlap": 0.1, "pool": ["front", "pets"], "types": ["image"]},
   {"speed": 3.0, "overlap": 0.1, "types": ["video", "maze"]}
 ]}
 ```
 
 - A layer without a `"pool"` shows everything, pooled or not. A source without a `"pool"` is only shown on those layers.
+- A layer with a list of pools shows all of them together. A picture in more than one of them still only has its normal odds.
 - Mazes and 3D pipes are in every pool.
 - A layer's `"types"` limits it to those tile types (`"image"`, `"video"`, `"maze"`, `"3d pipes"`), on top of its pool. Without `"types"`, every type can appear. For example, `"types": ["image", "video"]` keeps mazes and pipes off a layer.
 - Swaps stay within the layer's pool, and the video limits still count videos across all layers.

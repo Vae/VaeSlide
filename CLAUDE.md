@@ -48,12 +48,12 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 | Module | Role |
 |---|---|
 | `VaeScroll.py` | Entry point only: `main()` parses arguments, loads the assets and starts the widget. `create_widget()` picks the renderer and falls back to raster when GL is unavailable; it lives here because `ScrollWidgetGL` imports `ScrollWidget`. |
-| `ScrollWidget.py` | `ScrollWidgetMixin` holds the widget's behaviour (layout, tick loop, `_paint_scene()`, input), plus the raster `EndlessScrollWidget` and `archive_file()`. `build_layers(assets)` gives each layer the assets of its `LayerConfig.pool`, filtered to its `LayerConfig.types`. |
+| `ScrollWidget.py` | `ScrollWidgetMixin` holds the widget's behaviour (layout, tick loop, `_paint_scene()`, input), plus the raster `EndlessScrollWidget` and `archive_file()`. `build_layers(assets)` gives each layer the assets of its `LayerConfig.pools`, filtered to its `LayerConfig.types`. |
 | `ScrollWidgetGL.py` | `GLEndlessScrollWidget`, which paints through the same `_paint_scene()` with QPainter on Qt's GL engine, and `opengl_available()`. |
 | `FrameStats.py` | The `--frame-stats` logger. |
-| `AssetLibrary.py` | `load_asset_pools(sources, media_cache)` returns `AssetPools`: every asset, the named pools, and the procedural tiles, which are in every pool. `for_layer(pool, types)` returns a layer's assets. Kept out of `AssetScanner.py`, which the tile modules import, so it can import `TILE_TYPES`. |
+| `AssetLibrary.py` | `load_asset_pools(sources, media_cache)` returns `AssetPools`: every asset, the named pools, and the procedural tiles, which are in every pool. `for_layer(pools, types)` returns a layer's assets. Kept out of `AssetScanner.py`, which the tile modules import, so it can import `TILE_TYPES`. |
 | `FrameClock.py` | How much time a frame advances; see Animation. |
-| `ScrollLayer.py` | One parallax band: a `LayerConfig(speed, overlap)`, a y offset and a strip. |
+| `ScrollLayer.py` | One parallax band: a `LayerConfig(speed, overlap, pools, types)`, a y offset and a strip. |
 | `HorizontalStrip.py` | Placement only: `_tiles` sorted by x, cull and fill in both directions, tile ticks. It delegates choosing to its `picker` and swapping to its `swapper`. |
 | `AssetPicker.py` | Weighted random choice per strip; each pick halves that asset's weight. Tile classes can veto (`can_select`) or scale (`selection_weight_multiplier`) candidates; video uses both for its caps. `alternatives()` lists other assets with the same reduced aspect ratio, for swaps. |
 | `TileSwapper.py` | When an on-screen tile swaps in place for an `alternatives()` asset. |
@@ -84,7 +84,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 - `AssetLoader` scales images to **QImage** on worker threads. Callbacks run on the GUI thread in `process_completed()`, which `_tick` calls first. Never create a QPixmap off the GUI thread.
 - A tile holds its layout slot immediately but may not be ready (`is_ready()`, `load_failed`). A swap waits in `TileSwapper.pending` until its replacement is ready, so a slot never flashes blank. Failed assets get weight 0 in that strip's picker.
 - `assets.json` has one format, `{"sources": [{"type", "path", "recursive"?, "pool"?}]}`, read into `AssetSource(type, path, depth, pool)`. Depth 0 means just the folder, and None means no limit. Every scanner's `scan(media_cache, path, depth)` accepts depth; the procedural ones ignore it.
-- **Pools and types:** a layer with a `"pool"` shows only that pool; a layer without one shows every asset. A layer's `"types"` then filters by tile type (None = all). Each file has one `MetaTile`, even when it is in several pools, because pickers key weights by identity. `load_asset_pools` skips a file already added to the same pool (or, for sources without a pool, among those) by an overlapping source.
+- **Pools and types:** a layer's `"pool"` (a name or a list, parsed into `LayerConfig.pools`) limits it to those pools combined, each asset once; a layer without one shows every asset. A layer's `"types"` then filters by tile type (None = all). Each file has one `MetaTile`, even when it is in several pools, because pickers key weights by identity. `load_asset_pools` skips a file already added to the same pool (or, for sources without a pool, among those) by an overlapping source.
 
 ### Discarding tiles
 - Wherever the strip discards a tile, call `Transitions.release(tile)`, not `tile.removed()`. It also releases an old tile held by a transition, and the tile's shaders.
