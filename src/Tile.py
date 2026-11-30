@@ -107,6 +107,16 @@ class Tile:
         """False while the tile must not be swapped out yet (e.g. a video mid-playthrough)."""
         return True
 
+    def scroll_factor(self, now: float) -> float:
+        """
+        How fast this tile lets its strip scroll while it's on screen: 1.0 =
+        normal speed, 0.0 = stopped, in between = slowed down. The strip asks
+        once the tile is fully on screen (or covers the screen, if it's wider),
+        and keeps asking while it holds the scroll and its centre is on
+        screen. The strip eases between speeds. `now` is time.monotonic().
+        """
+        return 1.0
+
     def draw(self, painter: QPainter):
         """Draw the tile's own content. Subclasses override this; everyone else calls paint()."""
         pass

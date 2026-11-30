@@ -7,6 +7,7 @@ from PySide6.QtGui import QPainter
 
 from src import TileShaders, Transitions
 from src.AssetPicker import AssetPicker
+from src.FrameClock import REFERENCE_FPS
 from src.Settings import get_settings, section_config
 from src.Tile import MetaTile, Tile, TileContext
 from src.TileSwapper import TileSwapper
@@ -21,6 +22,7 @@ class StripConfig:
     gap_px: int                        # px between tiles (0 = seamless, negative = overlap)
     swap_seconds: tuple[float, float]  # (min, max) on-screen seconds before a swap; max <= 0 disables
     swap_edge_margin: float            # px; tiles closer than this to a screen edge aren't swapped
+    scroll_ease_seconds: float = 0.75  # seconds to ease between speeds when a tile slows or stops the strip
 
 
 @section_config
@@ -31,6 +33,7 @@ def strip_config() -> StripConfig:
         gap_px=settings.get_number("tile gap", int),
         swap_seconds=settings.get_range("tile swap seconds"),
         swap_edge_margin=settings.get_number("tile swap edge margin"),
+        scroll_ease_seconds=max(0.0, settings.get_number("scroll ease seconds")),
     )
 
 
@@ -61,6 +64,11 @@ class HorizontalStrip:
         self._height = 0
         # Sign of the last scroll: >0 tiles move left, <0 tiles move right
         self._direction = 1.0
+        # Tiles slowing or stopping the scroll (see Tile.scroll_factor), and the
+        # fraction of the requested speed the strip currently moves at
+        self._holders: List[Tile] = []
+        self._speed_factor = 1.0
+        self._ease_frames = config.scroll_ease_seconds * REFERENCE_FPS
 
     # ------------------------------------------------------------------
     # Setup
@@ -177,14 +185,20 @@ class HorizontalStrip:
     # ------------------------------------------------------------------
     # Animation / painting
     # ------------------------------------------------------------------
-    def scroll(self, dx: float) -> None:
-        """Move every tile left by dx pixels (a negative dx moves them right)."""
+    def scroll(self, dx: float, frames: float = 1.0) -> None:
+        """
+        Move every tile left by dx pixels (a negative dx moves them right),
+        scaled down while on-screen tiles hold the scroll. `frames` is how many
+        reference frames (1/60 s) this step covers, for easing the speed.
+        """
         if dx != 0:
             self._direction = dx
+        now = time.monotonic()
+        self._ease_speed(self._hold_factor(now), frames)
+        dx *= self._speed_factor
         for tile in self._tiles:
             tile.x -= dx
         self.cull_and_fill()
-        now = time.monotonic()
         for tile in self._tiles:
             tile.tick(now, tile.right > 0 and tile.x < self._width)
             TileShaders.tick(tile, now, 0.0 <= tile.x + tile.width / 2 <= self._width)
@@ -192,6 +206,49 @@ class HorizontalStrip:
         for tile in self._tiles:
             if tile.transition is not None and tile.transition.update(now):
                 Transitions.finish(tile)
+
+    @property
+    def speed_factor(self) -> float:
+        """Fraction of the requested speed the strip moves at (1.0 unless a tile holds it)."""
+        return self._speed_factor
+
+    def _hold_factor(self, now: float) -> float:
+        """
+        The lowest scroll_factor among the tiles holding the scroll, 1.0 if none.
+        A tile starts holding once it is fully on screen (or covers the screen),
+        and keeps holding while its centre is on screen, so easing to a stop
+        can't push it out of the position where it started.
+        """
+        on_strip = set(map(id, self._tiles))
+        candidates = [t for t in self._holders
+                      if id(t) in on_strip and 0.0 <= t.x + t.width / 2 <= self._width]
+        held = set(map(id, candidates))
+        for tile in self._tiles:
+            if id(tile) in held:
+                continue
+            fully_on = tile.x >= 0 and tile.right <= self._width
+            covers = tile.x <= 0 and tile.right >= self._width
+            if fully_on or covers:
+                candidates.append(tile)
+        factor = 1.0
+        self._holders = []
+        for tile in candidates:
+            tile_factor = min(1.0, max(0.0, tile.scroll_factor(now)))
+            if tile_factor < 1.0:
+                self._holders.append(tile)
+                factor = min(factor, tile_factor)
+        return factor
+
+    def _ease_speed(self, target: float, frames: float) -> None:
+        """Move the speed factor linearly toward `target`; a full 0..1 change takes scroll_ease_seconds."""
+        if self._ease_frames <= 0:
+            self._speed_factor = target
+            return
+        step = frames / self._ease_frames
+        if self._speed_factor < target:
+            self._speed_factor = min(target, self._speed_factor + step)
+        else:
+            self._speed_factor = max(target, self._speed_factor - step)
 
     def hit_test(self, x: float, y: float) -> Optional[Tile]:
         """Check if the given (x, y) coordinates are within any tile in this layout."""
@@ -208,4 +265,6 @@ class HorizontalStrip:
         for tile in self._tiles:
             Transitions.release(tile)
         self._tiles = []
+        self._holders = []
+        self._speed_factor = 1.0
         self.swapper.cancel_all()

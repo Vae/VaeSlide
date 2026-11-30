@@ -91,6 +91,9 @@ class Settings(SettingsSection):
         # Each tile picks a random time in this range (fractions allowed); max <= 0 disables
         "tile swap seconds": [8.0, 12.0],
         "tile swap edge margin": 100,  # px; tiles closer than this to a screen edge (or off it) aren't swapped
+        # Seconds a layer takes to slow to a stop (or speed back up) when a tile holds its
+        # scroll, e.g. a long video playing through ("tile video" section). 0 = instantly
+        "scroll ease seconds": 0.75,
         "asset loader threads": 2,  # worker threads that decode and scale images (minimum 1)
         # "opengl" paints through a QOpenGLWidget (needed for shaders); "raster" uses a plain
         # QWidget. OpenGL falls back to raster when no GL context can be created.
@@ -116,6 +119,11 @@ class Settings(SettingsSection):
             # Hard cap on video tiles loaded at once, across all layers
             # (includes off-screen buffer tiles and pending swaps). -1 = no limit; 0 = no videos
             "max loaded videos": -1,
+            # A video at least this many seconds long stops its layer's scroll once it's fully
+            # on screen, until it has played through once. Negative = never stop the scroll
+            "stop scroll min length": 10.0,
+            # Longest a video holds the scroll, in seconds, even if it hasn't finished. <= 0 = no limit
+            "stop scroll max seconds": 300.0,
         },
         # Settings for procedural maze tiles (TileMaze)
         "tile maze": {

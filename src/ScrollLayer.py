@@ -109,7 +109,7 @@ class ScrollLayer:
 
     def tick(self, speed_scale: float = 1.0, frames: float = 1.0) -> None:
         """Scroll by `frames` reference frames (1/60 s each; fractions allowed)."""
-        self.layout.scroll(self.speed * speed_scale * frames)
+        self.layout.scroll(self.speed * speed_scale * frames, frames)
 
     def hit_test(self, x: float, y: float) -> Optional[Tile]:
         """Check if the given (x, y) coordinates are within any tile in this layer."""

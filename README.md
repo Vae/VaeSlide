@@ -17,6 +17,7 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
 - Any number of parallax layers, each with its own speed and vertical overlap
 - An endless strip on each layer that fills and culls tiles in either direction
 - The mouse wheel speeds up or slows down the layer under the cursor; slowing past zero reverses it
+- Tiles can slow down or stop their own layer: a long video stops it once it's fully on screen, until it has played through once. The layer eases to a stop and back up to speed
 - A global speed multiplier, plus adjustable gaps (or overlaps) between tiles
 - Smooth, time-based motion synced to the display's refresh, so scrolling is the same speed at any refresh rate
 
@@ -150,7 +151,7 @@ Optional `settings.json` in the repo root. Every key has a built-in default, so 
   "tile swap seconds": [8, 12],
   "archive directory": "C:/Pictures/archive",
   "tile transition": {"type": "random", "seconds": 1.0},
-  "tile video": {"max loaded videos": 3},
+  "tile video": {"max loaded videos": 3, "stop scroll min length": 20},
   "tile maze": {"count": 0},
   "tile shaders": {
     "hue rotate": {"enabled": true, "chance": 0.15},
@@ -169,6 +170,7 @@ Turning effects off:
 | `"tile transition": {"use shaders": false}` | GPU transitions; the QPainter versions are used instead |
 | `"tile transition": {"type": "none"}` | Transitions; swaps happen instantly |
 | `"tile swap seconds": 0` | Swapping |
+| `"tile video": {"stop scroll min length": -1}` | Long videos stopping their layer |
 
 ### Tests
 

@@ -28,6 +28,8 @@ class VideoConfig:
     swap_seconds: tuple[float, float]  # (min, max) on-screen seconds before a swap
     weight_per_loaded_video: float     # >= 0; 1.0 = no effect
     max_loaded_videos: int             # < 0 = no limit
+    stop_scroll_min_length: float      # seconds; shorter videos don't stop the scroll; < 0 = never
+    stop_scroll_max_seconds: float     # longest hold; <= 0 = no limit
 
 
 @section_config
@@ -43,6 +45,8 @@ def video_config() -> VideoConfig:
         swap_seconds=section.get_range("tile swap seconds"),
         weight_per_loaded_video=factor,
         max_loaded_videos=section.get_number("max loaded videos", int),
+        stop_scroll_min_length=section.get_number("stop scroll min length"),
+        stop_scroll_max_seconds=section.get_number("stop scroll max seconds"),
     )
 
 
@@ -117,6 +121,9 @@ class TileVideo(Tile):
         self.player.positionChanged.connect(self._on_position_changed)
         self.player.mediaStatusChanged.connect(self._on_media_status_changed)
         self.player.errorOccurred.connect(self._on_error)
+        # When this video started holding its layer's scroll, and whether it ran out of time (see scroll_factor)
+        self._hold_started: Optional[float] = None
+        self._hold_expired = False
 
         # Load and play source
         self.player.setSource(QUrl.fromLocalFile(video_filename))
@@ -185,6 +192,28 @@ class TileVideo(Tile):
 
     def can_swap(self) -> bool:
         return self.played_once
+
+    def duration_seconds(self) -> float:
+        """The video's length, or 0 until the player knows it."""
+        return self.player.duration() / 1000.0
+
+    def scroll_factor(self, now: float) -> float:
+        """Stop the scroll while a long video plays through for the first time (up to a time limit)."""
+        config = video_config()
+        if self.played_once or self._hold_expired or config.stop_scroll_min_length < 0:
+            return 1.0
+        length = self.duration_seconds()
+        if length <= 0 or length < config.stop_scroll_min_length:
+            return 1.0  # short, or not loaded yet (then the strip asks again next frame)
+        if self._hold_started is None:
+            self._hold_started = now
+            logger.debug("Holding the scroll until this %.0f s video has played: %s", length, self._videoFilePath)
+        limit = config.stop_scroll_max_seconds
+        if 0 < limit <= now - self._hold_started:
+            self._hold_expired = True
+            logger.debug("Video held the scroll for the %.0f s limit; moving on: %s", limit, self._videoFilePath)
+            return 1.0
+        return 0.0
 
     def is_ready(self) -> bool:
         return self.scaled_img is not None and not self.scaled_img.isNull()

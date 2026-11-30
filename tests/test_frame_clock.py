@@ -82,6 +82,6 @@ def test_a_stall_is_capped(snap):
 def test_layer_scrolls_by_fractional_frames(qapp, monkeypatch):
     layer = ScrollLayer(LayerConfig(speed=4.0), TileContext(asset_loader=None))
     scrolled = []
-    monkeypatch.setattr(layer.layout, "scroll", scrolled.append)
+    monkeypatch.setattr(layer.layout, "scroll", lambda dx, frames: scrolled.append((dx, frames)))
     layer.tick(0.5, 1.5)
-    assert scrolled == [pytest.approx(3.0)]
+    assert scrolled == [(pytest.approx(3.0), 1.5)]
