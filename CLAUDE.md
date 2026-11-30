@@ -60,7 +60,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 | `Transitions.py` | Core of how a swapped tile changes: the `Transition` and `ShaderTransition` base classes, the shared `"tile transition"` settings, picking a transition per swap, and the running `ActiveTransition` (`begin`/`finish`/`release`). |
 | `TransitionTypes.py` | The `TRANSITIONS` registry. `Transitions.transition_types()` imports it inside the function, because every transition module imports `Transitions` for its base class; keep it that way to avoid an import cycle. |
 | `TransitionFade.py`, `TransitionStarSwipe.py`, `TransitionZoom.py`, `TransitionSpin.py`, `TransitionMask.py` | One transition each, with its own settings accessor where it has keys (`star_config()`, `mask_config()`). `TransitionMask.py` also holds the `MASKS` shapes. |
-| `TileShaders.py` | Per-tile GPU effects: `TILE_SHADERS`. |
+| `TileShaders.py` | Per-tile GPU effects: `TILE_SHADERS`, in the order they run on a tile. `OneShotShader` is the base for effects that play once as the tile appears (`t` 0→1 over `seconds`). |
 | `GLSupport.py` | GL plumbing: `PaintState`, `shader_program`, `draw_quad`, `TileTarget` (FBO), `float_texture`, deferred deletion. |
 | `Tile.py`, `TileTypes.py` | `MetaTile` (an asset), `Tile` (a placed instance), `TileContext` (shared services), and the `TILE_TYPES` registry. |
 | `TileImage.py`, `TileVideo.py`, `TileMaze.py` + `MazeGenerators.py`, `Tile3DPipes.py` | The tile types, each with its scanner. |
@@ -117,7 +117,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 
 - **New tile type:** subclass `Tile` with `TYPE` and `SCANNER` set, and subclass `AssetScanner` (`NEEDS_PATH = False` if it needs no folder). The constructor is `(meta_tile, x, h, ctx)`. Folder scanners list files with `list_media_files` so they honour depth. Add the class to `src/TileTypes.py` and give it a `@section_config` settings section. Override `tick`, `can_swap`, `swap_seconds`, `scroll_factor` (to slow or stop its layer while on screen, as long videos do) or `describe` as needed. `TileMaze` is the simplest complete example.
 - **New transition:** in a new `src/Transition<Name>.py`, subclass `Transition` with `NAME` and `draw(painter, old, new, progress)`, where progress goes 0→1. For a shader transition, subclass `ShaderTransition` instead, with a `SHADER` file in `src/shaders/transition/` and a `draw_fallback` (by default a fade). Add it to the tuple in `src/TransitionTypes.py`, and free per-swap resources in `release()`.
-- **New tile shader:** subclass `TileShader` with `NAME`, a config dataclass that has `enabled` and `chance` (built by `read_config`), and a `SHADER` file in `src/shaders/tile/`. Override `tick`, `active` or `set_uniforms` as needed, and register it in `TILE_SHADERS`.
+- **New tile shader:** subclass `TileShader` (or `OneShotShader` for a one-off effect, whose GLSL must end exactly on the plain tile at `t` = 1) with `NAME`, a config dataclass that has `enabled` and `chance` (built by `read_config`), and a `SHADER` file in `src/shaders/tile/`. Override `tick`, `active` or `set_uniforms` as needed, register it in `TILE_SHADERS` at its place in the running order, and add its defaults to `"tile shaders"`. `tests/test_tile_shaders.py` checks every one-shot's timing and its final frame automatically.
 
 ## Notes
 

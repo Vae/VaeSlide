@@ -6,6 +6,7 @@ The GL tests skip under the default offscreen platform; run them with
     $env:QT_QPA_PLATFORM='windows'; .venv\\Scripts\\python -m pytest tests/test_tile_shaders.py
 """
 
+import math
 import random
 from typing import Any
 
@@ -15,7 +16,8 @@ from PySide6.QtGui import QColor
 
 import helpers
 from src import GLSupport, TileShaders, Transitions
-from src.TileShaders import TILE_SHADERS, HueRotateShader, WaterDropShader, shaders_config
+from src.TileShaders import (TILE_SHADERS, DevelopShader, HueRotateShader, LightSweepShader, OneShotShader,
+                              PanZoomShader, ShockwaveShader, WaterDropShader, shaders_config)
 from src.TransitionMask import MaskTransition
 from src.TransitionSpin import SpinTransition
 from src.TransitionStarSwipe import StarSwipeTransition
@@ -33,6 +35,30 @@ def all_on(use_settings, **overrides):
     for name in TILE_SHADERS:
         section[name] = {"enabled": True, "chance": 1.0, **overrides.get(name.replace(" ", "_"), {})}
     use_settings({"tile shaders": section})
+
+
+def every_shader(**values) -> dict:
+    """The same settings for every tile shader, e.g. every_shader(chance=0.0)."""
+    return {name: dict(values) for name in TILE_SHADERS}
+
+
+ONE_SHOTS = [cls for cls in TILE_SHADERS.values() if issubclass(cls, OneShotShader)]
+
+
+def one_shot(cls, t: float):
+    """A one-shot shader with defaults, started and at `t`."""
+    shader = cls(shaders_config().shaders[cls.NAME], random.Random(0))
+    shader.started, shader.t = 0.0, t
+    if hasattr(shader, "centre"):
+        shader.centre = (0.5, 0.5)
+    return shader
+
+
+def pan_zoom(zoom: float, pan=(0.0, 0.0)) -> PanZoomShader:
+    """A pan and zoom held at one zoom and pan position (-1..1 each)."""
+    shader = PanZoomShader(shaders_config().shaders["pan and zoom"], random.Random(0))
+    shader.zooms, shader.pans, shader.t = (zoom, zoom), (pan, pan), 1.0
+    return shader
 
 
 @pytest.fixture
@@ -72,7 +98,7 @@ def drop(t: float) -> WaterDropShader:
 # Settings and assignment
 # ----------------------------------------------------------------------
 def test_registry():
-    assert set(TILE_SHADERS) == {"hue rotate", "water drop"}
+    assert list(TILE_SHADERS) == ["pan and zoom", "develop", "hue rotate", "water drop", "shockwave", "light sweep"]
     for name, cls in TILE_SHADERS.items():
         assert cls.NAME == name
 
@@ -90,17 +116,31 @@ def test_config_validation(use_settings):
     assert drop_cfg.strength == 0.2 and drop_cfg.wavelength == 0.005
 
 
+def test_new_shader_config_validation(use_settings):
+    use_settings({"tile shaders": {
+        "pan and zoom": {"seconds": 0, "zoom": [0.5, 9]},
+        "develop": {"seconds": -3, "block size": 2, "tint": False},
+        "shockwave": {"strength": -1, "width": 0},
+        "light sweep": {"width": 0, "strength": 3},
+    }})
+    cfg = shaders_config().shaders
+    assert cfg["pan and zoom"].seconds == 1.0 and cfg["pan and zoom"].zoom == (1.0, 2.0)
+    assert cfg["develop"].seconds == 0.1 and cfg["develop"].block_size == 0.5 and not cfg["develop"].tint
+    assert cfg["shockwave"].strength == 0.0 and cfg["shockwave"].width == 0.01
+    assert cfg["light sweep"].width == 0.01 and cfg["light sweep"].strength == 1.0
+
+
 def test_assign_rolls_each_enabled_shader(use_settings, quad_type):
     all_on(use_settings)
     tile = quads(quad_type)
     TileShaders.assign(tile, random.Random(1))
-    assert [type(s) for s in tile.shaders] == [HueRotateShader, WaterDropShader]
+    assert [type(s) for s in tile.shaders] == list(TILE_SHADERS.values())
 
 
 @pytest.mark.parametrize("section", [
-    {"enabled": False, "hue rotate": {"chance": 1.0}, "water drop": {"chance": 1.0}},   # master switch
-    {"hue rotate": {"enabled": False, "chance": 1.0}, "water drop": {"enabled": False, "chance": 1.0}},
-    {"hue rotate": {"chance": 0.0}, "water drop": {"chance": 0.0}},
+    {"enabled": False, **every_shader(chance=1.0)},   # master switch
+    every_shader(enabled=False, chance=1.0),
+    every_shader(chance=0.0),
 ])
 def test_shaders_can_be_turned_off(use_settings, quad_type, section):
     use_settings({"tile shaders": section})
@@ -111,7 +151,7 @@ def test_shaders_can_be_turned_off(use_settings, quad_type, section):
 
 
 def test_chance_is_respected(use_settings, quad_type):
-    use_settings({"tile shaders": {"hue rotate": {"chance": 0.25}, "water drop": {"enabled": False}}})
+    use_settings({"tile shaders": {**every_shader(enabled=False), "hue rotate": {"chance": 0.25}}})
     rng = random.Random(3)
     hits = 0
     for _ in range(2000):
@@ -132,12 +172,13 @@ def test_strip_assigns_and_ticks_shaders(use_settings, quad_type, monkeypatch):
     off_screen = [t for t in strip.tiles if t not in on_screen]
     assert on_screen and off_screen  # the leading-edge buffer holds tiles beyond the screen
     for tile in strip.tiles:
-        assert [s.NAME for s in tile.shaders] == ["hue rotate", "water drop"]
-    assert all(t.shaders[1].active() for t in on_screen)
-    assert not any(t.shaders[1].active() for t in off_screen)  # drops wait until the tile appears
+        assert [s.NAME for s in tile.shaders] == list(TILE_SHADERS)
+    drop_index = list(TILE_SHADERS).index("water drop")
+    assert all(t.shaders[drop_index].active() for t in on_screen)
+    assert not any(t.shaders[drop_index].active() for t in off_screen)  # drops wait until the tile appears
     clock[0] = 13.0
     strip.scroll(0.0)
-    assert not any(t.shaders[1].active() for t in on_screen)   # finished after 2 s
+    assert not any(t.shaders[drop_index].active() for t in on_screen)   # finished after 2 s
 
 
 def test_discarded_tiles_release_their_shaders(use_settings, quad_type):
@@ -150,7 +191,7 @@ def test_discarded_tiles_release_their_shaders(use_settings, quad_type):
             shader.release = lambda tile=tile: released.append(tile)
     Transitions.begin(b, a, now=0.0)
     Transitions.release(b)  # ends the transition (releasing a), then releases b
-    assert released.count(a) == 2 and released.count(b) == 2
+    assert released.count(a) == released.count(b) == len(TILE_SHADERS)
     assert a.removed_called and b.removed_called
 
 
@@ -198,13 +239,72 @@ def test_water_drop_waits_for_the_tile_to_appear_and_load(use_settings, quad_typ
     assert not shader.active()
 
 
+@pytest.mark.parametrize("cls", ONE_SHOTS, ids=lambda c: c.NAME)
+def test_one_shots_play_once_after_the_tile_appears(use_settings, quad_type, cls):
+    use_settings({"tile shaders": {cls.NAME: {"seconds": 2.0}}})
+    shader = cls(shaders_config().shaders[cls.NAME], random.Random(0))
+    tile = quads(quad_type)
+    shader.tick(tile, 1.0, False)
+    assert shader.active() == cls.SHOWN_BEFORE_START and shader.t == 0.0
+    shader.tick(tile, 2.0, True)
+    shader.tick(tile, 3.0, True)
+    assert shader.active() and shader.t == pytest.approx(0.5)
+    shader.tick(tile, 4.0, True)
+    assert not shader.active() and shader.done
+
+
+def test_develop_is_shown_before_it_starts(use_settings):
+    shader = DevelopShader(shaders_config().shaders["develop"], random.Random(0))
+    assert shader.active() and shader.started is None
+
+
+def test_pan_and_zoom_moves_then_holds(use_settings, quad_type):
+    use_settings({"tile shaders": {"pan and zoom": {"seconds": 10, "zoom": [1.5, 1.5]}}})
+    shader = PanZoomShader(shaders_config().shaders["pan and zoom"], random.Random(1))
+    tile = quads(quad_type)
+    assert sorted(shader.zooms) == [1.0, 1.5]
+    shader.tick(tile, 0.0, False)
+    start = shader.view()
+    assert shader.started is None and shader.active()  # holds its first framing until the tile appears
+    shader.tick(tile, 5.0, True)
+    shader.tick(tile, 10.0, True)
+    middle = shader.view()
+    shader.tick(tile, 15.0, True)
+    end = shader.view()
+    shader.tick(tile, 100.0, True)
+    assert shader.view() == end and shader.active()  # keeps its last framing
+    assert len({start, middle, end}) == 3
+    assert {start[0], end[0]} == {1.0, 1.5}
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_pan_and_zoom_stays_inside_the_picture(use_settings, seed):
+    use_settings({"tile shaders": {"pan and zoom": {"zoom": [1.0, 2.0]}}})
+    shader = PanZoomShader(shaders_config().shaders["pan and zoom"], random.Random(seed))
+    for step in range(11):
+        shader.t = step / 10
+        zoom, (cx, cy) = shader.view()
+        half = 0.5 / zoom
+        assert 1.0 <= zoom <= 2.0
+        assert half - 1e-9 <= cx <= 1 - half + 1e-9 and half - 1e-9 <= cy <= 1 - half + 1e-9
+
+
+def test_light_sweep_travels_sideways(use_settings):
+    for seed in range(20):
+        shader = LightSweepShader(shaders_config().shaders["light sweep"], random.Random(seed))
+        dx, dy = shader.direction
+        assert dx * dx + dy * dy == pytest.approx(1.0)
+        assert abs(dx) >= math.cos(math.radians(35)) - 1e-9
+
+
 # ----------------------------------------------------------------------
 # Drawing without OpenGL
 # ----------------------------------------------------------------------
 def test_without_gl_tiles_draw_plainly(qapp, use_settings, quad_type):
     all_on(use_settings)
     shaded, plain = quads(quad_type), quads(quad_type)
-    shaded.shaders = [hue(120.0), drop(0.5)]
+    shaded.shaders = [hue(120.0), drop(0.5), pan_zoom(1.5), one_shot(DevelopShader, 0.0),
+                      one_shot(ShockwaveShader, 0.4), one_shot(LightSweepShader, 0.5)]
     a = helpers.render_raster(shaded.paint, CANVAS, (0, Y))
     b = helpers.render_raster(plain.draw, CANVAS, (0, Y))
     assert mismatch(a, b, tolerance=0) == 0.0
@@ -245,6 +345,64 @@ def test_zero_hue_and_finished_drop_match_the_plain_tile(gl, use_settings, quad_
     shaded, plain = quads(quad_type), quads(quad_type)
     shaded.shaders = [hue(0.0), drop(1.0)]  # drop at t = 1: no waves left
     assert mismatch(gl_image(shaded.paint), gl_image(plain.draw)) == 0.0
+
+
+def finished(cls):
+    return lambda: one_shot(cls, 1.0)
+
+
+@pytest.mark.parametrize("make", [finished(cls) for cls in ONE_SHOTS] + [lambda: pan_zoom(1.0, (0.7, -0.3))],
+                         ids=[cls.NAME for cls in ONE_SHOTS] + ["pan and zoom at 1x"])
+def test_effects_at_rest_match_the_plain_tile(gl, use_settings, quad_type, make):
+    """One-shots at t = 1, and pan and zoom at 1x (where panning can't move), draw the plain tile."""
+    shaded, plain = quads(quad_type), quads(quad_type)
+    shaded.shaders = [make()]
+    shaded.shaders[0].done = False  # draw the last frame, rather than skipping a finished effect
+    assert mismatch(gl_image(shaded.paint), gl_image(plain.draw)) == 0.0
+
+
+@pytest.mark.parametrize("make", [
+    lambda: one_shot(DevelopShader, 0.0),
+    lambda: one_shot(ShockwaveShader, 0.3),
+    lambda: one_shot(LightSweepShader, 0.5),
+    lambda: pan_zoom(1.5, (0.5, 0.5)),
+], ids=["develop", "shockwave", "light sweep", "pan and zoom"])
+def test_effects_change_the_tile_and_stay_inside_it(gl, use_settings, quad_type, make):
+    shaded, plain = quads(quad_type), quads(quad_type)
+    shaded.shaders = [make()]
+    image, flat = gl_image(shaded.paint), gl_image(plain.draw)
+    assert mismatch(image, flat) > 0.01
+    outside = pixels(image).copy()
+    outside[Y:Y + H, X:X + W] = 0
+    assert outside[..., :3].max() == 0
+
+
+def test_light_sweep_brightens_under_the_band(gl, use_settings, quad_type):
+    tile = quads(quad_type)
+    sweep = one_shot(LightSweepShader, 0.5)
+    sweep.direction = (1.0, 0.0)  # a vertical band, in the middle of the tile at t = 0.5
+    tile.shaders = [sweep]
+    image = gl_image(tile.paint)
+    r, g, b = colour(image, X + W // 2 - 2, Y + H // 4)  # red quadrant, at the band's centre
+    assert r == 255 and g > 60 and b > 60                 # lightened towards white
+    assert close(colour(image, X + 4, Y + H // 4), (255, 0, 0), tolerance=12)  # far from the band
+
+
+def test_pan_and_zoom_shows_a_corner(gl, use_settings, quad_type):
+    tile = quads(quad_type)
+    tile.shaders = [pan_zoom(2.0, (-1.0, -1.0))]  # 2x on the top left quarter: all red
+    image = gl_image(tile.paint)
+    for x, y in QUADRANTS:
+        assert close(colour(image, x, y), (255, 0, 0))
+
+
+def test_develop_starts_as_blocks(gl, use_settings, quad_type):
+    use_settings({"tile shaders": {"develop": {"block size": 0.25, "tint": False}}})
+    tile = quads(quad_type)
+    tile.colors = [QColor(n) for n in ("red", "red", "red", "red")]
+    tile.shaders = [one_shot(DevelopShader, 0.0)]
+    image = gl_image(tile.paint)
+    assert close(colour(image, *QUADRANTS[0]), (255, 0, 0))  # blocks of one colour stay that colour
 
 
 def test_shaders_chain_in_order(gl, use_settings, quad_type):

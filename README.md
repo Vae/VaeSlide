@@ -38,9 +38,13 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
 
 ### OpenGL and shaders
 - An OpenGL renderer with MSAA, falling back to plain raster painting when OpenGL isn't available
-- Per-tile GPU effects, rolled by chance as each tile is created:
+- Per-tile GPU effects, rolled by chance as each tile is created (a tile can get several):
+  - **Pan and zoom**: a slow camera move inside the tile, zooming in or out while drifting across the picture
+  - **Develop**: the tile arrives as coarse, faded sepia blocks and resolves into the picture as it comes on screen
   - **Hue rotate**: the tile's colours slowly cycle around the colour wheel
   - **Water drop**: ripples spread across the tile as it comes on screen, bending and lighting the image
+  - **Shockwave**: one sharp ring bursts across the tile, bending the image with a slight colour split
+  - **Light sweep**: a soft band of light glints across the tile, like light catching a glossy photo
 - Shaded tiles keep their effect through every transition, including perspective, opacity and clipping
 - Every effect can be turned off, one at a time or all together
 

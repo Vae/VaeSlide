@@ -166,8 +166,27 @@ class Settings(SettingsSection):
         },
         # GPU effects on tiles (src/TileShaders.py); only on the "opengl" renderer.
         # Each new tile rolls each enabled shader's chance; a tile can get several.
+        # Each shader can be turned off with "enabled": false or "chance": 0. A tile can
+        # get several; they run in this order.
         "tile shaders": {
             "enabled": True,  # master switch for every tile shader
+            "pan and zoom": {
+                "enabled": True,
+                "chance": 0.25,  # 0..1 chance per new tile
+                # The move (zoom in or out, drifting across the picture) starts once the tile's
+                # centre is on screen, takes this long, and then holds its last framing
+                "seconds": 20.0,
+                "zoom": [1.1, 1.3],  # [min, max] closest zoom, 1..2
+            },
+            "develop": {
+                "enabled": True,
+                "chance": 0.1,  # 0..1 chance per new tile
+                # The tile arrives as coarse blocks and resolves over this long, starting
+                # once its centre is on screen
+                "seconds": 2.0,
+                "block size": 0.08,  # starting block size as a fraction of the tile's height
+                "tint": True,        # also start faded and sepia, like a developing photo
+            },
             "hue rotate": {
                 "enabled": True,
                 "chance": 0.15,  # 0..1 chance per new tile
@@ -180,6 +199,20 @@ class Settings(SettingsSection):
                 "seconds": 2.5,  # how long the ripples run; starts once the tile's centre is on screen
                 "strength": 0.03,    # wave height (max displacement) as a fraction of the tile's height
                 "wavelength": 0.06,  # distance between wave crests as a fraction of the tile's height
+            },
+            "shockwave": {
+                "enabled": True,
+                "chance": 0.12,  # 0..1 chance per new tile
+                "seconds": 1.2,  # how long the ring takes to cross the tile; starts once its centre is on screen
+                "strength": 0.02,  # how far the ring bends the image, as a fraction of the tile's height
+                "width": 0.07,     # thickness of the ring as a fraction of the tile's height
+            },
+            "light sweep": {
+                "enabled": True,
+                "chance": 0.2,   # 0..1 chance per new tile
+                "seconds": 1.2,  # how long the light takes to cross the tile; starts once its centre is on screen
+                "width": 0.35,   # width of the band of light as a fraction of the tile's height
+                "strength": 0.35,  # 0..1, how close to white the middle of the band gets
             },
         },
     }

@@ -38,7 +38,7 @@ def test_every_shader_file_exists():
         files.update(parts)
     missing = [f for f in files if not os.path.isfile(shader_path(f))]
     assert not missing
-    assert len(all_specs()) == 3  # mask, hue rotate, water drop
+    assert len(all_specs()) == 1 + len(TileShaders.TILE_SHADERS)  # the mask transition and every tile shader
 
 
 def test_compose_puts_one_version_first_and_marks_each_file(tmp_path):
@@ -73,10 +73,10 @@ def test_unrelated_numbers_in_a_log_are_left_alone():
 
 def test_precompile_lists_follow_the_settings(use_settings):
     assert {name for name, _ in Transitions.shader_programs()} == {"transition mask"}
-    assert {name for name, _ in TileShaders.shader_programs()} == {"tile shader hue rotate",
-                                                                   "tile shader water drop"}
+    assert [name for name, _ in TileShaders.shader_programs()] == [
+        f"tile shader {name}" for name in TileShaders.TILE_SHADERS]
     use_settings({"tile transition": {"use shaders": False},
-                  "tile shaders": {"water drop": {"enabled": False}}})
+                  "tile shaders": {name: {"enabled": name == "hue rotate"} for name in TileShaders.TILE_SHADERS}})
     assert Transitions.shader_programs() == []
     assert [name for name, _ in TileShaders.shader_programs()] == ["tile shader hue rotate"]
     use_settings({"tile transition": {"type": "fade"}, "tile shaders": {"enabled": False}})
@@ -176,4 +176,5 @@ def test_precompile_builds_every_shader(gl, caplog):
 
     with caplog.at_level(logging.INFO):
         helpers.render_gl(paint, (8, 8))
-    assert built == [3] and "Compiled 3 of 3 shaders" in caplog.text
+    count = len(all_specs())
+    assert built == [count] and f"Compiled {count} of {count} shaders" in caplog.text
