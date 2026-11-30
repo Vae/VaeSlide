@@ -20,6 +20,7 @@ class AssetSource(NamedTuple):
     type: str
     path: str
     depth: Optional[int] = 0  # levels of subfolders to scan: 0 = just the folder, None = all
+    pool: Optional[str] = None  # named pool for layers with the same "pool"; None = only layers without one
 
 
 class AssetScanner:
@@ -89,16 +90,29 @@ def _parse_recursive(value: object, where: str) -> Optional[int]:
     return 0
 
 
+def _parse_pool(value: object, where: str) -> Optional[str]:
+    """assets.json "pool": a non-empty name, or None when absent or invalid."""
+    if value is None:
+        return None
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    logger.error("assets.json %s: \"pool\" must be a non-empty name, got %r. "
+                 "Using no pool (only layers without a \"pool\" show it).", where, value)
+    return None
+
+
 def read_asset_sources(assets_path: str = DEFAULT_ASSETS_PATH) -> List[AssetSource]:
     """
     Read the asset folders from assets.json.
 
     Format:
         {"recursive": false,
-         "sources": [{"type": "image", "path": "C:/pics", "recursive": true}, ...]}
+         "sources": [{"type": "image", "path": "C:/pics", "recursive": true, "pool": "back"}, ...]}
     "recursive" scans subfolders too: true for all of them, a number for that
     many levels, false (the default) for just the folder. The top-level value
-    is the default for sources that don't set their own. Paths starting with
+    is the default for sources that don't set their own. "pool" puts the
+    source's files in a named pool, shown by the layers in settings.json with
+    the same "pool" (see AssetLibrary.py). Paths starting with
     "#" are disabled. Folders that don't exist are skipped, and unknown
     top-level keys are reported.
     """
@@ -126,11 +140,12 @@ def read_asset_sources(assets_path: str = DEFAULT_ASSETS_PATH) -> List[AssetSour
         if isinstance(entry, dict):
             depth = (_parse_recursive(entry["recursive"], f"source {entry.get('path')!r}")
                      if "recursive" in entry else default_depth)
-            raw.append((entry.get("type"), entry.get("path"), depth))
+            pool = _parse_pool(entry.get("pool"), f"source {entry.get('path')!r}")
+            raw.append((entry.get("type"), entry.get("path"), depth, pool))
         else:
             logger.error("Skipping invalid assets.json source %r (expected {\"type\", \"path\"}).", entry)
     sources = []
-    for tile_type, path, depth in raw:
+    for tile_type, path, depth, pool in raw:
         if not isinstance(tile_type, str) or not isinstance(path, str):
             logger.error("Skipping invalid assets.json source: type %r, path %r.", tile_type, path)
             continue
@@ -139,5 +154,5 @@ def read_asset_sources(assets_path: str = DEFAULT_ASSETS_PATH) -> List[AssetSour
         if not os.path.isdir(path):
             logger.warning("Skipping %s folder that doesn't exist: %s", tile_type, path)
             continue
-        sources.append(AssetSource(tile_type, path.replace("\\", "/"), depth))
+        sources.append(AssetSource(tile_type, path.replace("\\", "/"), depth, pool))
     return sources

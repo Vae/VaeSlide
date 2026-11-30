@@ -5,18 +5,19 @@ import logging
 import pytest
 
 from src import VaeScroll
-from src.AssetLibrary import load_meta_tiles
+from src.AssetLibrary import AssetPools, load_asset_pools
 from src.FrameStats import FrameStats
 from src.MediaCache import MediaCache
 from src.ScrollLayer import LayerConfig
 from src.ScrollWidget import EndlessScrollWidget, archive_file
 from src.ScrollWidgetGL import GLEndlessScrollWidget
+from helpers import meta
 
 
 @pytest.fixture
 def procedural_tiles(tmp_path):
-    """The MetaTiles of the procedural tile types, as main() loads them with an empty assets.json."""
-    return load_meta_tiles([], MediaCache(str(tmp_path / "cache.json")))
+    """The procedural tile types' assets, as main() loads them with an empty assets.json."""
+    return load_asset_pools([], MediaCache(str(tmp_path / "cache.json")))
 
 
 @pytest.fixture
@@ -42,6 +43,49 @@ def test_ticks_fill_every_layer(widget, procedural_tiles):
     # Layers overlap by their configured fraction of the screen height
     back, front = widget._layers
     assert front.y < back.y + back.height
+
+
+def test_each_layer_gets_its_pool(qapp, tile_type, caplog):
+    tile_type("fake")
+    back, front, shared = meta("back.png"), meta("front.png"), meta("shared.png")
+    maze = meta("maze:0")
+    assets = AssetPools(all=[back, front, shared, maze],
+                        pools={"back": [back, maze], "front": [front, maze]}, procedural=[maze])
+    w = EndlessScrollWidget(fullscreen=False, layers=[
+        LayerConfig(speed=1.0, pool="back"), LayerConfig(speed=1.0, pool="front"),
+        LayerConfig(speed=1.0), LayerConfig(speed=1.0, pool="typo")])
+    try:
+        w._timer.stop()
+        with caplog.at_level(logging.WARNING):
+            w.build_layers(assets)
+        pools = [{m.resource_filename for m in layer.layout.picker._assets} for layer in w._layers]
+        assert pools == [{"back.png", "maze:0"}, {"front.png", "maze:0"},
+                         {"back.png", "front.png", "shared.png", "maze:0"}, {"maze:0"}]
+        assert "Layer 3: no assets.json source has pool 'typo' (known: 'back', 'front')" in caplog.text
+    finally:
+        w._asset_loader.shutdown()
+        w.close()
+
+
+def test_layer_types_filter_what_a_layer_shows(qapp, tile_type, caplog):
+    tile_type("fake")
+    tile_type("other")
+    a, b = meta("a.png"), meta("b.png", type="other")
+    assets = AssetPools(all=[a, b], pools={"back": [a, b]})
+    w = EndlessScrollWidget(fullscreen=False, layers=[
+        LayerConfig(speed=1.0, types=("other",)), LayerConfig(speed=1.0, pool="back", types=("fake",)),
+        LayerConfig(speed=1.0, types=("hologram",))])
+    try:
+        w._timer.stop()
+        with caplog.at_level(logging.WARNING):
+            w.build_layers(assets)
+        pools = [{m.resource_filename for m in layer.layout.picker._assets} for layer in w._layers]
+        assert pools == [{"b.png"}, {"a.png"}, set()]
+        assert "Layer 2: unknown tile type(s) 'hologram'" in caplog.text
+        assert "Layer 2 has no assets to show of types ['hologram']" in caplog.text
+    finally:
+        w._asset_loader.shutdown()
+        w.close()
 
 
 def test_opengl_falls_back_to_raster_without_a_context(qapp, monkeypatch):

@@ -15,13 +15,15 @@ from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
 
+from src.AssetLibrary import AssetPools
 from src.AssetLoader import AssetLoader
 from src.FrameClock import REFERENCE_FPS, FrameClock
 from src.FrameStats import FrameStats
 from src.ImageCache import ImageCache
 from src.ScrollLayer import LayerConfig, ScrollLayer, parse_layer_configs
 from src.Settings import Settings, get_settings
-from src.Tile import MetaTile, TileContext
+from src.Tile import TileContext
+from src.TileTypes import TILE_TYPES
 
 logger = logging.getLogger(__name__)
 
@@ -133,9 +135,23 @@ class ScrollWidgetMixin(_MixinBase):
     # ------------------------------------------------------------------
     # Layer management
     # ------------------------------------------------------------------
-    def build_layers(self, meta_tiles: List[MetaTile]) -> None:
-        """Give every layer its tiles, picked from `meta_tiles` (see AssetLibrary.load_meta_tiles)."""
-        for layer in self._layers:
+    def build_layers(self, assets: AssetPools) -> None:
+        """Give every layer the assets of its pool and types (see AssetLibrary.load_asset_pools)."""
+        for index, layer in enumerate(self._layers):
+            pool, types = layer.config.pool, layer.config.types
+            if pool is not None and pool not in assets.pools:
+                logger.warning("Layer %d: no assets.json source has pool %r (known: %s); "
+                               "it gets only the procedural tiles.",
+                               index, pool, ", ".join(map(repr, assets.pools)) or "none")
+            unknown = [t for t in types or () if t not in TILE_TYPES]
+            if unknown:
+                logger.warning("Layer %d: unknown tile type(s) %s in \"types\" (known: %s).",
+                               index, ", ".join(map(repr, unknown)), ", ".join(map(repr, TILE_TYPES)))
+            meta_tiles = assets.for_layer(pool, types)
+            if not meta_tiles:
+                logger.warning("Layer %d has no assets to show%s%s.", index,
+                               f" in pool {pool!r}" if pool is not None else "",
+                               f" of types {list(types)}" if types is not None else "")
             layer.set_meta_tiles(meta_tiles)
         self._layout_layers()
 

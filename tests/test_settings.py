@@ -102,3 +102,40 @@ def test_section_config_caches_until_reset(use_settings):
     reset_config_caches()
     config()
     assert len(calls) == 3
+
+
+# ----------------------------------------------------------------------
+# "layers"
+# ----------------------------------------------------------------------
+def test_layers_parse_speed_overlap_and_pool(caplog):
+    from src.ScrollLayer import LayerConfig, parse_layer_configs
+    layers = parse_layer_configs([
+        {"speed": 0.5},
+        {"speed": 2, "overlap": 0.1, "pool": " front "},
+        {"speed": 1, "pool": ""},   # invalid pool: the layer is skipped with an error
+        {"overlap": 0.1},           # no speed
+        "not an object",
+    ])
+    assert layers == [LayerConfig(speed=0.5), LayerConfig(speed=2.0, overlap=0.1, pool="front")]
+    assert caplog.text.count("Skipping invalid layer") == 3
+    assert "\"pool\" must be a non-empty name" in caplog.text
+
+
+def test_layers_parse_types(caplog):
+    from src.ScrollLayer import LayerConfig, parse_layer_configs
+    layers = parse_layer_configs([
+        {"speed": 1, "types": ["image", " video "]},
+        {"speed": 1, "types": []},           # allowed: the layer shows nothing (warned when built)
+        {"speed": 1},
+        {"speed": 1, "types": "image"},      # invalid: not a list
+        {"speed": 1, "types": ["image", 3]},  # invalid: not all names
+    ])
+    assert [layer.types for layer in layers] == [("image", "video"), (), None]
+    assert layers[0] == LayerConfig(speed=1.0, types=("image", "video"))
+    assert caplog.text.count("\"types\" must be a list of tile type names") == 2
+
+
+def test_layers_must_be_a_list(caplog):
+    from src.ScrollLayer import parse_layer_configs
+    assert parse_layer_configs({"speed": 1}) == []
+    assert "must be a list" in caplog.text

@@ -5,7 +5,7 @@ import json
 import pytest
 from PIL import Image
 
-from src.AssetLibrary import load_meta_tiles
+from src.AssetLibrary import load_asset_pools
 from src.AssetScanner import AssetScanner, AssetSource, list_media_files, read_asset_sources
 from src.MediaCache import MediaCache
 from src.Tile import TileContext
@@ -155,24 +155,96 @@ def test_overlapping_sources_load_each_file_once(tmp_path, media_cache, caplog):
     sources = [AssetSource("image", posix(tmp_path), None),
                AssetSource("image", posix(sub), 0)]  # inside the first source
     with caplog.at_level("INFO"):
-        meta_tiles = load_meta_tiles(sources, media_cache)
-    assert image_names(meta_tiles) == ["nested.png", "top.png"]
+        assets = load_asset_pools(sources, media_cache)
+    assert image_names(assets.all) == ["nested.png", "top.png"]
     assert "already loaded from another source" in caplog.text
 
 
 def test_sources_load_in_order_then_the_procedural_types(tmp_path, media_cache):
     make_image(tmp_path, "a.png")
-    meta_tiles = load_meta_tiles([AssetSource("image", posix(tmp_path))], media_cache)
-    assert meta_tiles[0].type == "image"
+    assets = load_asset_pools([AssetSource("image", posix(tmp_path))], media_cache)
+    assert assets.all[0].type == "image"
     procedural = {name for name, cls in TILE_TYPES.items() if cls.SCANNER and not cls.SCANNER.NEEDS_PATH}
-    assert procedural and procedural <= {m.type for m in meta_tiles[1:]}
+    assert procedural and procedural <= {m.type for m in assets.all[1:]}
+    assert {m.type for m in assets.procedural} == procedural
+    assert assets.pools == {}
 
 
 def test_unknown_tile_type_is_reported(media_cache, caplog):
     with caplog.at_level("ERROR"):
-        meta_tiles = load_meta_tiles([AssetSource("hologram", "C:/somewhere")], media_cache)
+        assets = load_asset_pools([AssetSource("hologram", "C:/somewhere")], media_cache)
     assert "Unknown tile type" in caplog.text
-    assert all(m.type != "hologram" for m in meta_tiles)
+    assert all(m.type != "hologram" for m in assets.all)
+
+
+@pytest.fixture
+def pooled_folders(tmp_path):
+    """sky/ (a.png, b.png), people/ (c.png) and misc/ (d.png); b.png is also copied into people/."""
+    for folder, files in {"sky": ["a.png", "b.png"], "people": ["c.png"], "misc": ["d.png"]}.items():
+        (tmp_path / folder).mkdir()
+        for name in files:
+            make_image(tmp_path / folder, name)
+    return tmp_path
+
+
+def test_sources_fill_their_named_pools(pooled_folders, media_cache):
+    root = pooled_folders
+    assets = load_asset_pools([
+        AssetSource("image", posix(root / "sky"), 0, "back"),
+        AssetSource("image", posix(root / "people"), 0, "front"),
+        AssetSource("image", posix(root / "misc")),  # no pool: only layers without one
+    ], media_cache)
+    assert image_names(assets.pools["back"]) == ["a.png", "b.png"]
+    assert image_names(assets.pools["front"]) == ["c.png"]
+    assert image_names(assets.all) == ["a.png", "b.png", "c.png", "d.png"]
+    assert assets.for_layer(None) is assets.all
+    assert assets.for_layer("back") is assets.pools["back"]
+    # The procedural tiles are in every pool, and an unknown pool has only those
+    for pool in assets.pools.values():
+        assert pool[-len(assets.procedural):] == assets.procedural
+    assert assets.for_layer("typo") == assets.procedural
+
+
+def test_layer_types_filter_the_pool(pooled_folders, media_cache):
+    root = pooled_folders
+    assets = load_asset_pools([AssetSource("image", posix(root / "sky"), 0, "back")], media_cache)
+    procedural = {m.type for m in assets.procedural}
+    assert {m.type for m in assets.for_layer("back", ["image"])} == {"image"}
+    assert {m.type for m in assets.for_layer("back", list(procedural))} == procedural  # no images
+    assert {m.type for m in assets.for_layer(None, ["image", "video"])} == {"image"}
+    assert assets.for_layer(None, []) == []
+    assert assets.for_layer("back", None) is assets.pools["back"]
+
+
+def test_a_file_in_two_pools_is_one_meta_tile(pooled_folders, media_cache, caplog):
+    sky = posix(pooled_folders / "sky")
+    with caplog.at_level("INFO"):
+        assets = load_asset_pools([
+            AssetSource("image", sky, 0, "back"),
+            AssetSource("image", sky, 0, "front"),  # same folder, another pool: not a duplicate
+            AssetSource("image", sky, 0, "front"),  # same pool again: a duplicate
+        ], media_cache)
+    back = {m.resource_filename: m for m in assets.pools["back"] if m.type == "image"}
+    front = {m.resource_filename: m for m in assets.pools["front"] if m.type == "image"}
+    assert back.keys() == front.keys()
+    assert all(back[name] is front[name] for name in back)  # shared, so weights key the same asset
+    assert image_names(assets.all) == ["a.png", "b.png"]
+    assert caplog.text.count("already loaded from another source in pool 'front'") == 1
+
+
+def test_sources_read_their_pool(tmp_path, caplog):
+    pics = tmp_path / "pics"
+    pics.mkdir()
+    p = posix(pics)
+    path = write_assets(tmp_path, {"sources": [
+        {"type": "image", "path": p, "pool": "back"},
+        {"type": "image", "path": p, "pool": "  front "},
+        {"type": "image", "path": p},
+        {"type": "image", "path": p, "pool": ""},  # invalid: logged, no pool
+        {"type": "image", "path": p, "pool": 3},
+    ]})
+    assert [s.pool for s in read_asset_sources(path)] == ["back", "front", None, None, None]
+    assert caplog.text.count("\"pool\" must be a non-empty name") == 2
 
 
 def test_disabled_missing_and_invalid_sources_are_skipped(tmp_path):

@@ -98,7 +98,10 @@ class Settings(SettingsSection):
         "opengl samples": 4,  # MSAA samples for the OpenGL renderer (0 = off); QPainter antialiasing needs them
         # Parallax layers, back to front. speed is in px per frame at 60 fps (motion is
         # time-based, so it's the same at any refresh rate); overlap is a
-        # fraction of screen height covered over the previous layer.
+        # fraction of screen height covered over the previous layer. An optional
+        # "pool" shows only the assets.json sources with that "pool" (plus mazes
+        # and pipes); without one, a layer shows every asset. An optional "types"
+        # list (e.g. ["image", "video"]) limits the layer to those tile types.
         "layers": [
             {"speed": 0.5, "overlap": 0.0},
             {"speed": 1.25, "overlap": 0.0},

@@ -27,7 +27,7 @@ from PySide6.QtGui import QSurfaceFormat
 from PySide6.QtWidgets import QApplication
 
 from src import Diagnostics
-from src.AssetLibrary import DEFAULT_MEDIA_CACHE_PATH, load_meta_tiles
+from src.AssetLibrary import DEFAULT_MEDIA_CACHE_PATH, load_asset_pools
 from src.AssetScanner import read_asset_sources
 from src.MediaCache import MediaCache
 from src.ScrollWidget import EndlessScrollWidget, ScrollWidgetMixin
@@ -85,8 +85,7 @@ def main() -> None:
                            frame_stats=args.frame_stats)
 
     # Asset folders from assets.json (missing and "#"-disabled folders are skipped), then procedural types
-    meta_tiles = load_meta_tiles(read_asset_sources(), MediaCache(DEFAULT_MEDIA_CACHE_PATH))
-    widget.build_layers(meta_tiles)
+    widget.build_layers(load_asset_pools(read_asset_sources(), MediaCache(DEFAULT_MEDIA_CACHE_PATH)))
     widget.show()
 
     if args.quit_after is not None:

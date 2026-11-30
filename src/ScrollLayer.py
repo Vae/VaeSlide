@@ -1,6 +1,6 @@
 import logging
 from dataclasses import dataclass
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Tuple
 
 from PySide6.QtGui import QPainter
 
@@ -17,14 +17,35 @@ class LayerConfig:
              (motion is time-based, so it's the same at any refresh rate).
     overlap: fraction of the screen height this layer overlaps the
              previous (further back) layer. Ignored for the first layer.
+    pool:    the assets.json pool this layer shows (plus the procedural
+             tiles), or None for every asset. See AssetLibrary.py.
+    types:   the tile types this layer may show (e.g. ("image", "video")),
+             applied on top of the pool; None for every type.
     """
     speed: float
     overlap: float = 0.0
+    pool: Optional[str] = None
+    types: Optional[Tuple[str, ...]] = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "LayerConfig":
-        """Build from a settings.json entry like {"speed": 2.0, "overlap": 0.1}."""
-        return cls(speed=float(data["speed"]), overlap=float(data.get("overlap", 0.0)))
+        """
+        Build from a settings.json entry like
+        {"speed": 2.0, "overlap": 0.1, "pool": "back", "types": ["image", "video"]}.
+        """
+        pool = data.get("pool")
+        if pool is not None and not _is_name(pool):
+            raise ValueError(f"\"pool\" must be a non-empty name, got {pool!r}")
+        types = data.get("types")
+        if types is not None and not (isinstance(types, list) and all(_is_name(t) for t in types)):
+            raise ValueError(f"\"types\" must be a list of tile type names, got {types!r}")
+        return cls(speed=float(data["speed"]), overlap=float(data.get("overlap", 0.0)),
+                   pool=pool.strip() if pool is not None else None,
+                   types=tuple(t.strip() for t in types) if types is not None else None)
+
+
+def _is_name(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
 
 
 def parse_layer_configs(raw: Any) -> List[LayerConfig]:

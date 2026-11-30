@@ -1,7 +1,16 @@
 """
-Collects the MetaTiles every strip picks from: each assets.json source,
-scanned by its tile type's scanner, then the procedural types that need no
-folder (e.g. mazes).
+Collects the MetaTiles the strips pick from, grouped into pools.
+
+Each assets.json source is scanned by its tile type's scanner. A source with
+a "pool" name goes into that pool; a layer in settings.json with the same
+"pool" shows only that pool. A layer without a "pool" shows every asset,
+pooled or not. The procedural types (e.g. mazes), which have no source, are
+in every pool.
+
+Each file gets one MetaTile, even when sources in different pools both
+cover it, so the full list doesn't hold it twice. Within one pool (or among
+the sources without a pool), a file covered by two overlapping sources is
+added once, so it isn't picked twice as often.
 
 This lives apart from AssetScanner.py because the tile modules import
 AssetScanner, so AssetScanner can't import the tile registry back.
@@ -9,7 +18,8 @@ AssetScanner, so AssetScanner can't import the tile registry back.
 
 import logging
 import os
-from typing import Iterable, List, Optional
+from dataclasses import dataclass, field
+from typing import Collection, Dict, Iterable, List, Optional, Set, Tuple
 
 from src.AppPaths import app_file
 from src.AssetScanner import AssetSource
@@ -22,34 +32,75 @@ logger = logging.getLogger(__name__)
 DEFAULT_MEDIA_CACHE_PATH = app_file(".media_cache.json")
 
 
-def load_meta_tiles(sources: Iterable[AssetSource], media_cache: MediaCache) -> List[MetaTile]:
-    """
-    The MetaTiles of every source in order, then those of every procedural
-    tile type. A file already added by an earlier source of the same type
-    (overlapping folders) is skipped, so it isn't picked twice as often.
-    """
-    meta_tiles: List[MetaTile] = []
+@dataclass
+class AssetPools:
+    """Every asset, and the named pools of them."""
+    all: List[MetaTile] = field(default_factory=list)  # every asset, each file once
+    pools: Dict[str, List[MetaTile]] = field(default_factory=dict)  # pool name -> its assets
+    procedural: List[MetaTile] = field(default_factory=list)  # in `all` and in every pool
+
+    def for_layer(self, pool: Optional[str], types: Optional[Collection[str]] = None) -> List[MetaTile]:
+        """
+        The assets a layer with these "pool" and "types" settings picks from:
+        everything for no pool, otherwise that pool (an unknown pool has only
+        the procedural tiles), then only the given tile types, if any.
+        """
+        assets = self.all if pool is None else self.pools.get(pool, self.procedural)
+        if types is None:
+            return assets
+        allowed = set(types)
+        return [m for m in assets if m.type in allowed]
+
+
+FileKey = Tuple[str, str]  # (tile type, normalized path)
+
+
+def load_asset_pools(sources: Iterable[AssetSource], media_cache: MediaCache) -> AssetPools:
+    """Scan every source in order, then add the procedural tile types to every pool."""
+    result = AssetPools()
+    by_file: Dict[FileKey, MetaTile] = {}  # the one MetaTile of each file
+    in_pool: Dict[Optional[str], Set[FileKey]] = {}  # files already in each pool (None = no pool)
+
     for source in sources:
-        _add(meta_tiles, media_cache, source.type, source.path, source.depth)
-    for tile_type, cls in TILE_TYPES.items():
+        cls = TILE_TYPES.get(source.type)
+        if cls is None or cls.SCANNER is None:
+            logger.error("Unknown tile type %r (known: %s); skipping %s.",
+                         source.type, list(TILE_TYPES), source.path)
+            continue
+        scanned = cls.SCANNER().scan(media_cache, source.path, source.depth)
+        target = result.pools.setdefault(source.pool, []) if source.pool is not None else None
+        if not cls.SCANNER.NEEDS_PATH:  # a procedural type listed as a source: no files to compare
+            result.all.extend(scanned)
+            if target is not None:
+                target.extend(scanned)
+            continue
+
+        seen = in_pool.setdefault(source.pool, set())
+        skipped = 0
+        for meta_tile in scanned:
+            key = (meta_tile.type, os.path.normcase(meta_tile.resource_filename))
+            if key in seen:
+                skipped += 1
+                continue
+            seen.add(key)
+            shared = by_file.get(key)
+            if shared is None:
+                by_file[key] = shared = meta_tile
+                result.all.append(meta_tile)
+            if target is not None:
+                target.append(shared)
+        if skipped:
+            logger.info("%d %s files in %s were already loaded from another source%s; skipped.",
+                        skipped, source.type, source.path,
+                        f" in pool {source.pool!r}" if source.pool is not None else "")
+
+    for cls in TILE_TYPES.values():
         if cls.SCANNER is not None and not cls.SCANNER.NEEDS_PATH:
-            _add(meta_tiles, media_cache, tile_type)
-    return meta_tiles
+            result.procedural.extend(cls.SCANNER().scan(media_cache, None, 0))
+    result.all.extend(result.procedural)
+    for pool in result.pools.values():
+        pool.extend(result.procedural)
 
-
-def _add(meta_tiles: List[MetaTile], media_cache: MediaCache, tile_type: str,
-         path: Optional[str] = None, depth: Optional[int] = 0) -> None:
-    """Append the MetaTiles of one tile type, scanning `path` if that type needs a folder."""
-    cls = TILE_TYPES.get(tile_type)
-    if cls is None or cls.SCANNER is None:
-        logger.error("Unknown tile type %r (known: %s); skipping %s.", tile_type, list(TILE_TYPES), path)
-        return
-    new_tiles = cls.SCANNER().scan(media_cache, path, depth)
-    if cls.SCANNER.NEEDS_PATH:
-        known = {(m.type, os.path.normcase(m.resource_filename)) for m in meta_tiles}
-        unique = [m for m in new_tiles if (m.type, os.path.normcase(m.resource_filename)) not in known]
-        if len(unique) < len(new_tiles):
-            logger.info("%d %s files in %s were already loaded from another source; skipped.",
-                        len(new_tiles) - len(unique), tile_type, path)
-        new_tiles = unique
-    meta_tiles.extend(new_tiles)
+    for name, pool in result.pools.items():
+        logger.info("Pool %r: %d assets.", name, len(pool))
+    return result
