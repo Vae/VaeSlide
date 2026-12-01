@@ -318,6 +318,16 @@ class HorizontalStrip:
         else:
             self._speed_factor = max(target, self._speed_factor - step)
 
+    def swap_now(self, tile: Tile) -> bool:
+        """
+        Swap one of this strip's tiles to another asset right away, through a
+        transition; see TileSwapper.swap_now. While paused, it waits for the
+        resume like every other swap.
+        """
+        if tile not in self._tiles:
+            return False
+        return self.swapper.swap_now(tile, self._now(time.monotonic()))
+
     def hit_test(self, x: float, y: float) -> Optional[Tile]:
         """Check if the given (x, y) coordinates are within any tile in this layout."""
         for tile in self._tiles:

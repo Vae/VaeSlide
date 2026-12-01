@@ -303,3 +303,17 @@ def test_focus_can_be_turned_off(widget, use_settings):
     use_settings({"tile focus": {"enabled": False}})
     click(w, 100, 300)
     assert w._focus is None
+
+
+def test_right_click_swaps_the_tile_and_doesnt_quit(widget, monkeypatch):
+    w, _Fake = widget
+    asked = []
+    for layer in w._layers:
+        monkeypatch.setattr(layer.layout, "swap_now", lambda tile, layer=layer: asked.append((tile, layer)) or True)
+    monkeypatch.setattr(w, "_shutdown", lambda: pytest.fail("quit"))
+    front = w._layers[1]
+    click(w, 100, front.y + 10, Qt.MouseButton.RightButton)
+    assert len(asked) == 1 and asked[0][1] is front and asked[0][0].hit_test(100, 10)
+    click(w, 100, front.y + 10)  # zoom it...
+    click(w, 100, front.y + 10, Qt.MouseButton.RightButton)  # ...and a right click is ignored meanwhile
+    assert len(asked) == 1

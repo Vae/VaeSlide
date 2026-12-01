@@ -305,6 +305,8 @@ class ScrollWidgetMixin(_MixinBase):
             if event.button() == Qt.MouseButton.MiddleButton and self._settings.get("archive on middle click"):
                 self._archive_tile(self._focus.tile)
                 return
+            if event.button() == Qt.MouseButton.RightButton:
+                return  # swapping the zoomed tile would end the zoom; ignore it rather than quit
         # Hit test all layers from front to back
         for layer in reversed(self._layers):
             tile = layer.hit_test(event.position().x(), event.position().y())
@@ -313,12 +315,23 @@ class ScrollWidgetMixin(_MixinBase):
                 if focus_config().enabled and self._focus is None:
                     self._start_focus(tile, layer, event.position())
                 return
+            if tile and event.button() == Qt.MouseButton.RightButton:
+                self._swap_tile(tile, layer)
+                return
             if (tile and event.button() == Qt.MouseButton.MiddleButton
                     and self._settings.get("archive on middle click")):
                 self._archive_tile(tile)
                 return
 
         self._shutdown()
+
+    def _swap_tile(self, tile: Tile, layer: ScrollLayer) -> None:
+        """Right click: swap the tile to another asset now, through a transition."""
+        if layer.layout.swap_now(tile):
+            logger.info("Swapping tile: %s", tile.describe())
+        else:
+            logger.info("Tile %s has nothing to swap to: no other asset has its shape.",
+                        tile.meta_tile.resource_filename)
 
     def _archive_tile(self, tile: Tile) -> None:
         """Middle click: archive the tile's file."""

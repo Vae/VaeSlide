@@ -211,3 +211,40 @@ def test_resize_drops_pending_swaps(tile_type, clock):
     strip.resize(WIDTH, 150)
     assert strip.swapper.pending == {}
     assert all(t.removed_called for t in pending)
+
+
+def test_swap_now_ignores_the_clock_the_edges_and_can_swap(tile_type, clock):
+    tile_type("fake")
+    strip = make_strip(square_metas(), swap=(100.0, 100.0), margin=MARGIN)
+    frame(strip, clock, 0.0)
+    for x in (0, 400):  # at the edge, and in the middle
+        old = by_x(strip)[x]
+        old.swappable = False
+        assert strip.swap_now(old)
+        assert strip.swap_now(old)  # asking twice is fine
+        frame(strip, clock)
+        new = by_x(strip)[x]
+        assert new is not old and new.transition.old is old
+        assert new.meta_tile.resource_filename != old.meta_tile.resource_filename
+
+
+def test_swap_now_without_a_match_or_tile(tile_type, clock):
+    Fake = tile_type("fake")
+    strip = make_strip([meta("only")], swap=(1.0, 1.0), margin=MARGIN)
+    frame(strip, clock, 0.0)
+    assert not strip.swap_now(by_x(strip)[400])
+    assert not strip.swap_now(Fake(meta("stranger"), 0.0, HEIGHT, None))
+
+
+def test_swap_now_waits_while_paused(tile_type, clock):
+    tile_type("fake")
+    strip = make_strip(square_metas(), swap=(100.0, 100.0), margin=MARGIN)
+    frame(strip, clock, 0.0)
+    old = by_x(strip)[400]
+    strip.pause()
+    assert strip.swap_now(old)
+    frame(strip, clock)
+    assert by_x(strip)[400] is old
+    strip.resume()
+    frame(strip, clock)
+    assert by_x(strip)[400] is not old

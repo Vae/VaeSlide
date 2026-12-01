@@ -51,6 +51,7 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
 ### Other
 - Left-click a tile to log what it is (a file path, or a maze's algorithm and state) and zoom it to fill its screen, keeping its shape. The layers behind ease to a stop, blur and darken, and every other video, maze and pipes tile pauses. After a few seconds (a long video stays until it has played through once), or another left click, it zooms back and everything carries on (`"tile focus"` in settings.json)
 - Middle-click a tile to move its file into an archive folder
+- Right-click a tile to swap it right away, through a transition, to another asset of the same shape
 - Optional frame stats (fps and paint time) in the log
 - A pytest suite covering layout, selection, swapping, transitions and shaders, with pixel-by-pixel comparisons of the GPU output against the QPainter versions
 

@@ -54,6 +54,20 @@ class TileSwapper:
             if tile not in self.pending and self._is_due(tile, screen_width, now):
                 self._request_swap(tile)
 
+    def swap_now(self, tile: Tile, now: float) -> bool:
+        """
+        Swap `tile` as soon as a replacement has loaded, whatever its clock,
+        position or can_swap() say (e.g. the user asked for it). False if no
+        other asset has its aspect ratio.
+        """
+        if tile in self.pending:
+            return True  # already on its way
+        swap_min, swap_max = tile.swap_seconds(self._swap_seconds)
+        if swap_max > 0:
+            self.start_clock(tile, now, swap_min, swap_max)
+        self._request_swap(tile)
+        return tile in self.pending
+
     def cancel_all(self) -> None:
         """Drop every pending replacement (e.g. after a resize or when the strip is cleared)."""
         for new_tile in self.pending.values():
