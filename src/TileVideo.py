@@ -105,6 +105,8 @@ class TileVideo(Tile):
         self._videoFilePath = video_filename
 
         self.scaled_img = QImage()
+        # While zoomed in (set_detail_height), frames are kept at full size and scaled when drawn
+        self._detail = False
         self.player = QMediaPlayer()
 
         # Set up the video sink to intercept frames
@@ -138,7 +140,7 @@ class TileVideo(Tile):
                 return
 
             target_size = QtCore.QSize(self.width, self._height)
-            if img.size() == target_size:
+            if self._detail or img.size() == target_size:
                 # If the dimensions match, avoid the expensive scaling operation
                 self.scaled_img = img
             else:
@@ -222,10 +224,29 @@ class TileVideo(Tile):
         # A new QImage per decoded frame, so its key changes at the video's frame rate
         return self.scaled_img.cacheKey() if self.scaled_img is not None else None
 
+    def playback_length(self) -> float:
+        return self.duration_seconds()
+
+    def played_through(self) -> bool:
+        return self.played_once
+
+    def set_paused(self, paused: bool) -> None:
+        if paused:
+            self.player.pause()
+        else:
+            self.player.play()
+
+    def set_detail_height(self, height: Optional[int]) -> None:
+        self._detail = height is not None
+
     def draw(self, painter: QPainter) -> None:
         if self.scaled_img is None or self.scaled_img.isNull():
             return
-        painter.drawImage(int(self.x), 0, self.scaled_img)
+        if self.scaled_img.height() == self._height:
+            painter.drawImage(int(self.x), 0, self.scaled_img)
+        else:
+            # A full-size frame while zoomed in (set_detail_height)
+            painter.drawImage(QtCore.QRect(int(self.x), 0, self.width, self._height), self.scaled_img)
 
     def removed(self):
         if self._counted:

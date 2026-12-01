@@ -55,6 +55,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 | `ScrollWidget.py` | `ScrollWidgetMixin` holds the widget's behaviour (layout, tick loop, `_paint_scene()`, input), plus the raster `EndlessScrollWidget` and `archive_file()`. `build_layers(assets)` gives each layer the assets of its `LayerConfig.pools`, filtered to its `LayerConfig.types`. |
 | `ScrollWidgetGL.py` | `GLEndlessScrollWidget`, which paints through the same `_paint_scene()` with QPainter on Qt's GL engine, and `opengl_available()`. |
 | `FrameStats.py` | The `--frame-stats` logger. |
+| `TileFocus.py` | Left-click zoom: `TileFocus` (one focused tile's zoom timing and drawing), `Backdrop` (the blurred layers behind it, rendered small and blurred with numpy). The widget pauses every strip (`HorizontalStrip.pause(keep)`) while it runs. |
 | `AssetLibrary.py` | `load_asset_pools(sources, media_cache)` returns `AssetPools`: every asset, the named pools, and the procedural tiles, which are in every pool. `for_layer(pools, types)` returns a layer's assets. Kept out of `AssetScanner.py`, which the tile modules import, so it can import `TILE_TYPES`. |
 | `FrameClock.py` | How much time a frame advances; see Animation. |
 | `ScrollLayer.py` | One parallax band: a `LayerConfig(speed, overlap, pools, types, height)`, a y offset and a strip. `layer_heights()` turns the configs into each band's fraction of the screen, which `ScrollWidgetMixin._layout_layers()` stacks. |
@@ -90,6 +91,9 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 - A tile holds its layout slot immediately but may not be ready (`is_ready()`, `load_failed`). A swap waits in `TileSwapper.pending` until its replacement is ready, so a slot never flashes blank. Failed assets get weight 0 in that strip's picker.
 - `assets.json` has one format, `{"sources": [{"type", "path", "recursive"?, "pool"?}]}`, read into `AssetSource(type, path, depth, pool)`. Depth 0 means just the folder, and None means no limit. Every scanner's `scan(media_cache, path, depth)` accepts depth; the procedural ones ignore it.
 - **Pools and types:** a layer's `"pool"` (a name or a list, parsed into `LayerConfig.pools`) limits it to those pools combined, each asset once; a layer without one shows every asset. A layer's `"types"` then filters by tile type (None = all). Each file has one `MetaTile`, even when it is in several pools, because pickers key weights by identity. `load_asset_pools` skips a file already added to the same pool (or, for sources without a pool, among those) by an overlapping source.
+
+### Pausing
+- `HorizontalStrip.pause(keep)` stops the strip's clock, so everything a tile drives from `now` (tick, shaders, transitions, swap timers) freezes with no extra code. Playback that runs on its own, like a video's `QMediaPlayer`, pauses in `Tile.set_paused()`. The kept tile runs on and carries the difference afterwards as `Tile.clock_lead`, so its clock never jumps back.
 
 ### Discarding tiles
 - Wherever the strip discards a tile, call `Transitions.release(tile)`, not `tile.removed()`. It also releases an old tile held by a transition, and the tile's shaders.

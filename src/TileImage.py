@@ -126,6 +126,9 @@ class TileImage(Tile):
         assert ctx.asset_loader is not None, "image tiles need an AssetLoader in their TileContext"
         self._asset_loader = ctx.asset_loader
         self._pixmap: Optional[QPixmap] = None
+        # A sharper copy at the height the tile is zoomed to (set_detail_height), once loaded
+        self._detail_height: Optional[int] = None
+        self._detail_pixmap: Optional[QPixmap] = None
         self._removed = False
         self._request_pixmap()
 
@@ -150,6 +153,23 @@ class TileImage(Tile):
     def is_ready(self) -> bool:
         return self._pixmap is not None
 
+    def set_detail_height(self, height: Optional[int]) -> None:
+        if height == self._detail_height:
+            return
+        self._detail_height = height
+        self._detail_pixmap = None
+        if height is None or height <= self._height:
+            return
+
+        def loaded(image: Optional[QImage]) -> None:
+            if not self._removed and self._detail_height == height and image is not None:
+                self._detail_pixmap = QPixmap.fromImage(image)
+
+        self._asset_loader.request_scaled_image(
+            self.meta_tile.resource_filename, height, loaded,
+            transform=_make_white_transparent if self._masking_enabled else None,
+        )
+
     def set_height(self, target_h: int):
         if target_h == self._height and self._pixmap is not None:
             return
@@ -157,17 +177,20 @@ class TileImage(Tile):
         self._request_pixmap()  # keep drawing the old pixmap, stretched, until it arrives
 
     def content_key(self) -> object:
-        return self._pixmap.cacheKey() if self._pixmap is not None else None
+        pixmap = self._detail_pixmap or self._pixmap
+        return pixmap.cacheKey() if pixmap is not None else None
 
     def draw(self, painter: QPainter) -> None:
         """Draw this tile image at position (x, y) on the given painter."""
-        if self._pixmap is None:
+        pixmap = self._detail_pixmap or self._pixmap
+        if pixmap is None:
             return
-        if self._pixmap.height() == self._height:
-            painter.drawPixmap(int(self.x), 0, self._pixmap)
+        if pixmap.height() == self._height:
+            painter.drawPixmap(int(self.x), 0, pixmap)
         else:
-            painter.drawPixmap(QRect(int(self.x), 0, self.width, self._height), self._pixmap)
+            painter.drawPixmap(QRect(int(self.x), 0, self.width, self._height), pixmap)
 
     def removed(self):
         self._removed = True
         self._pixmap = None
+        self._detail_pixmap = None

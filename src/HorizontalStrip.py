@@ -69,6 +69,12 @@ class HorizontalStrip:
         self._holders: List[Tile] = []
         self._speed_factor = 1.0
         self._ease_frames = config.scroll_ease_seconds * REFERENCE_FPS
+        # Pausing (see pause): the strip's clock is time.monotonic() minus the time spent
+        # paused, so it stands still while paused and tile animation stops with it
+        self._clock_offset = 0.0
+        self._paused_at: Optional[float] = None
+        self._keep: Optional[Tile] = None       # the tile that keeps running while paused
+        self._paused_tiles: List[Tile] = []     # tiles told to set_paused(True)
 
     # ------------------------------------------------------------------
     # Setup
@@ -101,6 +107,9 @@ class HorizontalStrip:
         tile = create_tile(meta_tile, x, self._height, self._ctx)
         if tile is not None:
             TileShaders.assign(tile)
+            if self.paused:
+                tile.set_paused(True)
+                self._paused_tiles.append(tile)
         return tile
 
     # ------------------------------------------------------------------
@@ -129,10 +138,10 @@ class HorizontalStrip:
         left_limit = -buffer if scrolling_right else 0.0
         right_limit = self._width + (0.0 if scrolling_right else buffer)
 
-        # Cull tiles fully outside [left_limit, right_limit]
+        # Cull tiles fully outside [left_limit, right_limit], except the one kept while paused
         kept = []
         for tile in self._tiles:
-            if tile.right <= left_limit or tile.x >= right_limit:
+            if tile is not self._keep and (tile.right <= left_limit or tile.x >= right_limit):
                 Transitions.release(tile)
             else:
                 kept.append(tile)
@@ -193,19 +202,78 @@ class HorizontalStrip:
         """
         if dx != 0:
             self._direction = dx
-        now = time.monotonic()
-        self._ease_speed(self._hold_factor(now), frames)
+        real = time.monotonic()
+        now = self._now(real)
+        # Paused: ease to a stop. Swaps wait, and tiles see a stopped clock (but the kept one)
+        self._ease_speed(0.0 if self.paused else self._hold_factor(now), frames)
         dx *= self._speed_factor
         for tile in self._tiles:
             tile.x -= dx
         self.cull_and_fill()
         for tile in self._tiles:
-            tile.tick(now, tile.right > 0 and tile.x < self._width)
-            TileShaders.tick(tile, now, 0.0 <= tile.x + tile.width / 2 <= self._width)
-        self.swapper.update(self._tiles, self._width, now)
+            tile_now = self._tile_time(tile, now, real)
+            tile.tick(tile_now, tile.right > 0 and tile.x < self._width)
+            TileShaders.tick(tile, tile_now, 0.0 <= tile.x + tile.width / 2 <= self._width)
+        if not self.paused:
+            self.swapper.update(self._tiles, self._width, now)
         for tile in self._tiles:
-            if tile.transition is not None and tile.transition.update(now):
+            if tile.transition is not None and tile.transition.update(self._tile_time(tile, now, real)):
                 Transitions.finish(tile)
+
+    # ------------------------------------------------------------------
+    # Pausing
+    # ------------------------------------------------------------------
+    @property
+    def paused(self) -> bool:
+        return self._paused_at is not None
+
+    def pause(self, keep: Optional[Tile] = None) -> None:
+        """
+        Ease the scroll to a stop and freeze every tile: the strip's clock
+        stops, so tick-driven animation, shaders, transitions and swap timers
+        stand still, and each tile's set_paused(True) pauses the rest (e.g.
+        video). `keep` (one of the strip's tiles) keeps running and is never
+        culled. resume() undoes it.
+        """
+        if self.paused:
+            return
+        self._paused_at = time.monotonic()
+        self._keep = keep
+        kept = {id(keep), id(keep.transition.old) if keep and keep.transition else None}
+        self._paused_tiles = [t for t in self._all_tiles() if id(t) not in kept]
+        for tile in self._paused_tiles:
+            tile.set_paused(True)
+
+    def resume(self) -> None:
+        """Start the clock and the paused tiles again; the scroll eases back up to speed."""
+        if self._paused_at is None:
+            return
+        paused_for = time.monotonic() - self._paused_at
+        self._clock_offset += paused_for
+        if self._keep is not None:
+            self._keep.clock_lead += paused_for  # it kept running while the strip's clock stood still
+        for tile in self._paused_tiles:
+            tile.set_paused(False)
+        self._paused_at = None
+        self._keep = None
+        self._paused_tiles = []
+
+    def _all_tiles(self) -> List[Tile]:
+        """Every live tile: on the strip, held by a transition, or waiting to swap in."""
+        tiles = list(self._tiles)
+        tiles += [t.transition.old for t in self._tiles if t.transition is not None]
+        tiles += list(self.swapper.pending.values())
+        return tiles
+
+    def _now(self, real: float) -> float:
+        """The strip's clock: real time minus the time spent paused, standing still while paused."""
+        return (self._paused_at if self._paused_at is not None else real) - self._clock_offset
+
+    def _tile_time(self, tile: Tile, now: float, real: float) -> float:
+        """A tile's clock: the strip's, plus its lead, and still running for the kept tile while paused."""
+        if tile is self._keep and self._paused_at is not None:
+            return now + tile.clock_lead + (real - self._paused_at)
+        return now + tile.clock_lead
 
     @property
     def speed_factor(self) -> float:
@@ -262,6 +330,7 @@ class HorizontalStrip:
             Transitions.draw_tile(painter, tile)
 
     def removed(self):
+        self.resume()
         for tile in self._tiles:
             Transitions.release(tile)
         self._tiles = []

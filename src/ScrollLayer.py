@@ -157,6 +157,13 @@ class ScrollLayer:
         """Scroll by `frames` reference frames (1/60 s each; fractions allowed)."""
         self.layout.scroll(self.speed * speed_scale * frames, frames)
 
+    def pause(self, keep: Optional[Tile] = None) -> None:
+        """Ease to a stop and freeze every tile but `keep` (see HorizontalStrip.pause)."""
+        self.layout.pause(keep)
+
+    def resume(self) -> None:
+        self.layout.resume()
+
     def hit_test(self, x: float, y: float) -> Optional[Tile]:
         """Check if the given (x, y) coordinates are within any tile in this layer."""
         tile = self.layout.hit_test(x, y - self.y)

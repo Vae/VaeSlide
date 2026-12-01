@@ -11,8 +11,8 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, List, Optional
 
-from PySide6.QtCore import QTimer, Qt
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
+from PySide6.QtGui import QColor, QGuiApplication, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
 
 from src.AssetLibrary import AssetPools
@@ -22,7 +22,8 @@ from src.FrameStats import FrameStats
 from src.ImageCache import ImageCache
 from src.ScrollLayer import LayerConfig, ScrollLayer, layer_heights, parse_layer_configs
 from src.Settings import Settings, get_settings
-from src.Tile import TileContext
+from src.Tile import Tile, TileContext
+from src.TileFocus import Backdrop, TileFocus, focus_config
 from src.TileTypes import TILE_TYPES
 
 logger = logging.getLogger(__name__)
@@ -101,6 +102,10 @@ class ScrollWidgetMixin(_MixinBase):
 
         # Background color visible in gaps (if any)
         self._bg_color = QColor("#0a0a0a")
+
+        # The left-clicked tile while it's zoomed in (see TileFocus.py), and the blurred layers behind it
+        self._focus: Optional[TileFocus] = None
+        self._backdrop = Backdrop()
 
         self._configure_window()
 
@@ -205,6 +210,8 @@ class ScrollWidgetMixin(_MixinBase):
         self._asset_loader.process_completed()
         for layer in self._layers:
             layer.tick(self._speed_scale, frames)
+        if self._focus is not None and self._focus.advance(frames / REFERENCE_FPS):
+            self._end_focus()
         self.update()  # trigger repaint
 
     # ------------------------------------------------------------------
@@ -217,13 +224,66 @@ class ScrollWidgetMixin(_MixinBase):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         painter.fillRect(self.rect(), self._bg_color)
 
-        # Back to front
-        for layer in self._layers:
-            layer.draw(painter)
+        focus = self._focus
+        if focus is None:
+            self._paint_layers(painter)
+        else:
+            self._paint_focus(painter, focus)
 
         painter.end()
         if self._frame_stats:
             self._frame_stats.record(start, time.perf_counter(), self._clock.late_frames)
+
+    def _paint_layers(self, painter: QPainter) -> None:
+        for layer in self._layers:  # back to front
+            layer.draw(painter)
+
+    def _paint_focus(self, painter: QPainter, focus: TileFocus) -> None:
+        """The layers, the blurred backdrop fading in over them, and the zoomed tile on top."""
+        amount = focus.amount
+        if amount < 1.0 or focus.config.blur <= 0:
+            self._paint_layers(painter)  # hidden under the backdrop once it's fully in
+        if focus.config.blur > 0:
+            # Re-render only while the layers still move: once stopped, they stay as they are
+            moving = any(layer.layout.speed_factor > 0 for layer in self._layers)
+            if moving or self._backdrop.image is None:
+                self._backdrop.update(self.width(), self.height(), focus.config.blur, self._paint_layers)
+        self._backdrop.draw(painter, QRectF(self.rect()), amount, focus.config.dim)
+        focus.draw_tile(painter)
+
+    # ------------------------------------------------------------------
+    # Tile focus (left click)
+    # ------------------------------------------------------------------
+    def _start_focus(self, tile: Tile, layer: ScrollLayer, position: QPointF) -> None:
+        """Zoom `tile` to fill the screen under `position`, stopping and blurring everything else."""
+        focus = TileFocus(tile, layer, self._screen_rect_at(position))
+        for each in self._layers:
+            each.pause(tile if each is layer else None)
+        tile.set_detail_height(round(focus.target.height()))
+        self._backdrop.image = None
+        self._focus = focus
+
+    def _end_focus(self) -> None:
+        """The zoom is back out: let everything move again."""
+        focus = self._focus
+        if focus is None:
+            return
+        self._focus = None
+        focus.tile.set_detail_height(None)
+        for layer in self._layers:
+            layer.resume()
+        self._backdrop.image = None
+
+    def _screen_rect_at(self, position: QPointF) -> QRectF:
+        """The monitor under `position` (widget coordinates), within this widget; the whole widget if unknown."""
+        whole = QRectF(self.rect())
+        screen = QGuiApplication.screenAt(self.mapToGlobal(position.toPoint()))
+        if screen is None:
+            return whole
+        geometry = screen.geometry()
+        rect = QRectF(QPointF(self.mapFromGlobal(geometry.topLeft())), geometry.size().toSizeF())
+        rect = rect.intersected(whole)
+        return rect if not rect.isEmpty() else whole
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         """Re-scale and re-flow every layer when the window is resized."""
@@ -237,22 +297,36 @@ class ScrollWidgetMixin(_MixinBase):
         self._shutdown()
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
+        if self._focus is not None:
+            # While a tile is zoomed in, clicks are about that tile
+            if event.button() == Qt.MouseButton.LeftButton:
+                self._focus.leave()
+                return
+            if event.button() == Qt.MouseButton.MiddleButton and self._settings.get("archive on middle click"):
+                self._archive_tile(self._focus.tile)
+                return
         # Hit test all layers from front to back
         for layer in reversed(self._layers):
             tile = layer.hit_test(event.position().x(), event.position().y())
             if tile and event.button() == Qt.MouseButton.LeftButton:
                 logger.info("Clicked tile: %s", tile.describe())
+                if focus_config().enabled and self._focus is None:
+                    self._start_focus(tile, layer, event.position())
                 return
             if (tile and event.button() == Qt.MouseButton.MiddleButton
                     and self._settings.get("archive on middle click")):
-                if Path(tile.meta_tile.resource_filename).is_file():
-                    self._archive(tile.meta_tile.resource_filename)
-                else:
-                    # e.g. procedural maze tiles have no file; don't fall through to quitting
-                    logger.info("Tile %s has no file to archive.", tile.meta_tile.resource_filename)
+                self._archive_tile(tile)
                 return
 
         self._shutdown()
+
+    def _archive_tile(self, tile: Tile) -> None:
+        """Middle click: archive the tile's file."""
+        if Path(tile.meta_tile.resource_filename).is_file():
+            self._archive(tile.meta_tile.resource_filename)
+        else:
+            # e.g. procedural maze tiles have no file; don't fall through to quitting
+            logger.info("Tile %s has no file to archive.", tile.meta_tile.resource_filename)
 
     def _archive(self, filename: str) -> None:
         """Move an asset into the archive directory configured in settings.json."""

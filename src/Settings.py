@@ -168,6 +168,20 @@ class Settings(SettingsSection):
             "blocks seconds": 6.0,  # blocks: its own length, as stacking takes a while; 0 = use "seconds"
             "use shaders": True,    # false: shader transitions (mask) use their QPainter version
         },
+        # Left-clicking a tile zooms it to fill its screen (keeping its shape) over the blurred
+        # layers, which ease to a stop while every other tile pauses (src/TileFocus.py).
+        # Another left click zooms it back early.
+        "tile focus": {
+            "enabled": True,      # false: a left click only logs the tile
+            "seconds": 8.0,       # how long the zoomed tile stays before zooming back
+            "zoom seconds": 0.6,  # how long zooming in (and back out) takes
+            "blur": 24,           # blur radius on the layers behind, in px; 0 = no blur
+            "dim": 0.35,          # 0..1, how much the layers behind are darkened
+            # A video at least this many seconds long stays zoomed until it has played through
+            # once (if it hasn't already), not just "seconds". Negative = never wait
+            "video min length": 10.0,
+            "video max seconds": 300.0,  # longest a video keeps the zoom; <= 0 = no limit
+        },
         # GPU effects on tiles (src/TileShaders.py); only on the "opengl" renderer.
         # Each new tile rolls each enabled shader's chance; a tile can get several.
         # Each shader can be turned off with "enabled": false or "chance": 0. A tile can

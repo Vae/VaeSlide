@@ -60,6 +60,9 @@ class Tile:
         self.transition: Optional["ActiveTransition"] = None
         # GPU effects drawn over this tile, in order (src/TileShaders.py); assigned by the strip
         self.shaders: List["TileShader"] = []
+        # Seconds this tile's clock runs ahead of its strip's, from running while the strip was
+        # paused (the focused tile; see HorizontalStrip.pause)
+        self.clock_lead = 0.0
 
     def describe(self) -> str:
         """One-line description, logged when the tile is left-clicked."""
@@ -116,6 +119,28 @@ class Tile:
         screen. The strip eases between speeds. `now` is time.monotonic().
         """
         return 1.0
+
+    def playback_length(self) -> float:
+        """Seconds of media the tile plays through (a video's length), or 0 if none or not known yet."""
+        return 0.0
+
+    def played_through(self) -> bool:
+        """True once the tile's media has played to the end at least once (always, without media)."""
+        return True
+
+    def set_paused(self, paused: bool) -> None:
+        """
+        Pause or resume playback that doesn't follow the strip's clock (e.g. a
+        video's player). Animation driven by tick() pauses by itself, because a
+        paused strip stops its clock.
+        """
+
+    def set_detail_height(self, height: Optional[int]) -> None:
+        """
+        A hint that the tile is being shown `height` px tall (zoomed in), so it
+        can draw from sharper content; None goes back to its own height. The
+        tile still draws in its own rectangle; the painter does the scaling.
+        """
 
     def draw(self, painter: QPainter):
         """Draw the tile's own content. Subclasses override this; everyone else calls paint()."""
