@@ -54,7 +54,17 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
 - Optional frame stats (fps and paint time) in the log
 - A pytest suite covering layout, selection, swapping, transitions and shaders, with pixel-by-pixel comparisons of the GPU output against the QPainter versions
 
-## Getting started
+## Download
+
+Windows builds are on the [Releases page](https://github.com/Vae/VaeSlide/releases/latest); no Python needed.
+
+1. Download `VaeSlide-<version>-windows.zip` and unzip it anywhere.
+2. In the `VaeSlide` folder, copy `assets.example.json` to `assets.json` and list your picture and video folders in it (see [Point it at your pictures](#point-it-at-your-pictures)).
+3. Run `VaeSlide.exe`. It takes the same [options](#run) and [settings](#settings) as running from source, with `settings.json` next to the exe.
+
+Windows may say it "protected your PC", because the app isn't code-signed: choose **More info**, then **Run anyway**. The app has no console window; its log goes to `VaeSlide.log` next to the exe.
+
+## Running from source
 
 ### Requirements
 - Python 3.12 (other recent 3.x versions probably work, but aren't tested)
@@ -138,6 +148,7 @@ Run from the repo root as a module. It covers every monitor; use `--window` for 
 | `--window` | Runs in a window instead of fullscreen |
 | `--log-level debug\|info\|warning\|error` | Lowest level of log messages shown (default `info`) |
 | `--quit-after <seconds>` | Quits by itself after that long (used to smoke-test builds) |
+| `--version` | Prints the version and exits |
 
 Any key, a drag, or a click on empty space quits.
 
@@ -208,9 +219,29 @@ A standalone Windows build, made with PyInstaller (`packaging/VaeSlide.spec`):
 .venv\Scripts\python -m PyInstaller packaging/VaeSlide.spec --noconfirm
 ```
 
-The app ends up in `dist\VaeSlide\`: run `VaeSlide.exe`, with `assets.json` and the optional `settings.json` next to it (start from the included `assets.example.json`). It takes the same options as above.
+The app ends up in `dist\VaeSlide\`: run `VaeSlide.exe`, with `assets.json` and the optional `settings.json` next to it (start from the included `assets.example.json`). It takes the same options as above. It's a windowed app with no console, so it logs to `VaeSlide.log` next to the exe (rotated at 2 MB). `LICENSE` and `THIRD-PARTY-NOTICES.md` (the licenses of everything bundled with it) are copied in too.
 
-Every push to `master` also builds it on GitHub Actions once the checks pass, and starts it headless for a few seconds as a smoke test. The build is attached to the workflow run as the `VaeSlide-windows-<commit>` artifact for 30 days. Only Windows is built for now.
+To smoke-test a build the way CI does (it starts the app headless for a few seconds and checks its log, version and files):
+
+```
+$env:QT_QPA_PLATFORM = "offscreen"; powershell -File packaging/smoke_test.ps1
+```
+
+Every push to `master` also builds it on GitHub Actions once the checks pass, and runs that smoke test. The build is attached to the workflow run as the `VaeSlide-windows-<commit>` artifact for 30 days. Only Windows is built for now.
+
+#### Publishing a release
+
+Releases are made by pushing a version tag; ordinary pushes never publish one.
+
+1. Set the new version in `src/Version.py` (e.g. `VERSION = "0.2.0"`) and commit it.
+2. Tag that commit, with the release notes as the tag's message, and push both:
+
+   ```
+   git tag -a v0.2.0 -m "What's new in 0.2.0"
+   git push origin master v0.2.0
+   ```
+
+CI then checks that the tag matches `src/Version.py`, runs the checks, builds and smoke-tests the app, and publishes `VaeSlide-v0.2.0-windows.zip` as a GitHub Release with the tag's message as its notes (plus install instructions). A tag with a suffix, such as `v0.2.0-beta.1`, is published as a pre-release. If the tag doesn't match the version, nothing is published: delete the tag (`git tag -d v0.2.0` and `git push origin :v0.2.0`), fix the version, and tag again.
 
 ## Future features
 - More tile shaders and shader transitions

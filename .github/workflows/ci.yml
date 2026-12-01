@@ -1,5 +1,7 @@
 # Lint, type check and tests on every push and pull request; on master, a
-# packaged build once those pass.
+# packaged build once those pass. Pushing a version tag (v0.1.0) also builds,
+# and then publishes the build as a GitHub Release (see "Publishing a release"
+# in README.md).
 # The tests run offscreen (tests/conftest.py), where there's no OpenGL, so the
 # GL tests skip here; run them locally with `pytest --gl`.
 name: CI
@@ -7,6 +9,7 @@ name: CI
 on:
   push:
     branches: [master]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -33,6 +36,15 @@ jobs:
             requirements.txt
             requirements-dev.txt
 
+      - name: Tag matches the version
+        # Fail a release early, before building, if src/Version.py wasn't bumped to match the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          $version = (Select-String -Path src/Version.py -Pattern '^VERSION = "(.+)"').Matches[0].Groups[1].Value
+          if ("v$version" -ne "${{ github.ref_name }}") {
+            throw "Tag ${{ github.ref_name }} doesn't match VERSION = `"$version`" in src/Version.py"
+          }
+
       - name: Install
         run: python -m pip install -r requirements-dev.txt
 
@@ -47,7 +59,7 @@ jobs:
         run: python -m pytest -rs
 
   # The packaged app (packaging/VaeSlide.spec), as a downloadable artifact of the run.
-  # Only on master (and manual runs), and only once the checks pass.
+  # Only on master, version tags and manual runs, and only once the checks pass.
   build:
     needs: check
     if: github.event_name != 'pull_request'
@@ -81,18 +93,11 @@ jobs:
         run: python -m PyInstaller packaging/VaeSlide.spec --noconfirm
 
       - name: Smoke test
-        # Start the packaged app headless with no assets.json (procedural tiles only),
-        # let it run for a few seconds, and fail on a crash, a traceback or a missing shader folder.
+        # Starts the packaged app headless for a few seconds and checks its log, version
+        # and bundled files (see the script)
         env:
           QT_QPA_PLATFORM: offscreen
-        run: |
-          if (-not (Test-Path dist/VaeSlide/_internal/src/shaders/common)) { throw "shaders missing from the build" }
-          $log = & dist/VaeSlide/VaeSlide.exe --quit-after 5 2>&1 | ForEach-Object { "$_" }
-          $code = $LASTEXITCODE
-          $log
-          if ($code -ne 0) { throw "VaeSlide.exe exited with $code" }
-          if ($log -match "Traceback|CRITICAL") { throw "VaeSlide.exe logged an error" }
-          Remove-Item dist/VaeSlide/crash.log, dist/VaeSlide/.media_cache.json -ErrorAction SilentlyContinue
+        run: ./packaging/smoke_test.ps1
 
       - name: Name the artifact
         id: name
@@ -104,3 +109,58 @@ jobs:
           path: dist/VaeSlide/
           if-no-files-found: error
           retention-days: 30
+
+  # A version tag (v0.1.0): publish every platform's build as a GitHub Release,
+  # zipped as VaeSlide-v0.1.0-<platform>.zip. The release notes are the tag's
+  # message (git tag -a v0.1.0 -m "..."). A tag with a suffix (v0.2.0-beta.1)
+  # is published as a pre-release.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The only job that can write to the repository, and only to create the release
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: VaeSlide-*
+          path: artifacts
+
+      - name: Zip each platform
+        # Each zip holds one VaeSlide folder, so unzipping doesn't scatter files
+        run: |
+          mkdir release
+          for dir in artifacts/VaeSlide-*/; do
+            platform=$(basename "$dir" | cut -d- -f2)
+            rm -rf VaeSlide && cp -r "$dir" VaeSlide
+            zip -qr "release/VaeSlide-$TAG-$platform.zip" VaeSlide
+          done
+          ls -l release
+
+      - name: Release notes
+        # The checkout may hold the tag without its message, so fetch the tag itself
+        run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          git tag -l --format='%(contents)' "$TAG" > notes.md
+          cat >> notes.md <<'EOF'
+
+          ---
+          **Install:** download the zip for your platform, unzip it anywhere, copy `assets.example.json` to `assets.json` next to `VaeSlide.exe`, list your picture and video folders in it, and run `VaeSlide.exe`. The log is in `VaeSlide.log` next to it. See `README.md` for the options and settings.
+
+          Windows may warn that it "protected your PC", because the app isn't code-signed. Choose **More info**, then **Run anyway**.
+          EOF
+          cat notes.md
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=""
+          if [[ "$TAG" == *-* ]]; then prerelease="--prerelease"; fi
+          gh release create "$TAG" release/*.zip --title "VaeSlide $TAG" --notes-file notes.md --verify-tag $prerelease

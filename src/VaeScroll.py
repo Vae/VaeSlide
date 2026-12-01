@@ -11,6 +11,7 @@ Usage (from the repo root):
     python -m src.VaeScroll --speed 2.0 # override "global speed" from settings.json
     python -m src.VaeScroll --log-level debug
     python -m src.VaeScroll --quit-after 10  # exit by itself (smoke tests)
+    python -m src.VaeScroll --version
 
 This module is the entry point: it parses the command line, picks the
 renderer and starts the widget. The widget itself is in ScrollWidget.py
@@ -27,16 +28,19 @@ from PySide6.QtGui import QSurfaceFormat
 from PySide6.QtWidgets import QApplication
 
 from src import Diagnostics
+from src.AppPaths import app_file, is_frozen
 from src.AssetLibrary import DEFAULT_MEDIA_CACHE_PATH, load_asset_pools
 from src.AssetScanner import read_asset_sources
 from src.MediaCache import MediaCache
 from src.ScrollWidget import EndlessScrollWidget, ScrollWidgetMixin
 from src.ScrollWidgetGL import GLEndlessScrollWidget, opengl_available
 from src.Settings import get_settings
+from src.Version import VERSION
 
 logger = logging.getLogger(__name__)
 
 LOG_LEVELS = ("debug", "info", "warning", "error")
+LOG_FILE_NAME = "VaeSlide.log"  # the packaged build's log, next to the executable
 
 
 def create_widget(renderer: Optional[str] = None, **kwargs) -> ScrollWidgetMixin:
@@ -56,8 +60,9 @@ def create_widget(renderer: Optional[str] = None, **kwargs) -> ScrollWidgetMixin
     return cls(**kwargs)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="VaeSlide")
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="VaeSlide: a scrolling slideshow screensaver")
+    parser.add_argument("--version", action="version", version=f"VaeSlide {VERSION}")
     parser.add_argument("--window", action="store_true",
                         help="Run in a 1280x720 window instead of fullscreen across every monitor")
     parser.add_argument("--speed", type=float, default=None,
@@ -70,9 +75,16 @@ def main() -> None:
                         help="Lowest level of log messages to show (default: info)")
     parser.add_argument("--quit-after", type=float, default=None, metavar="SECONDS",
                         help="Quit by itself after this many seconds (used to smoke-test a build)")
-    args = parser.parse_args()
+    return parser
 
-    Diagnostics.install(level=getattr(logging, args.log_level.upper()))
+
+def main() -> None:
+    args = build_parser().parse_args()
+
+    # The packaged build is a windowed app with no console, so its log goes to a file
+    Diagnostics.install(level=getattr(logging, args.log_level.upper()),
+                        log_file=app_file(LOG_FILE_NAME) if is_frozen() else None)
+    logger.info("VaeSlide %s", VERSION)
 
     surface_format = QSurfaceFormat()
     surface_format.setSwapInterval(1)
@@ -91,7 +103,7 @@ def main() -> None:
     if args.quit_after is not None:
         QTimer.singleShot(max(0, round(1000 * args.quit_after)), app.quit)
 
-    print("Slideshow running; press any key to exit.")
+    logger.info("Slideshow running; press any key to exit.")
     sys.exit(app.exec())
 
 

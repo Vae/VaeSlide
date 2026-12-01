@@ -9,12 +9,12 @@ VaeSlide / VaeScroll: a scrolling screensaver written in Python with PySide6. Im
 ## Running
 
 ```
-.venv\Scripts\python -m src.VaeScroll    # fullscreen over every monitor; --window, --speed, --renderer, --frame-stats, --log-level
+.venv\Scripts\python -m src.VaeScroll    # fullscreen over every monitor; --window, --speed, --renderer, --frame-stats, --log-level, --version
 ```
 
 - Run from the repo root as a module: every import is written `from src.X import ...`.
 - `requirements.txt` pins only direct imports. It uses `PySide6-Essentials` and `PySide6-Addons`, not the `PySide6` meta-package, which would add the unused QtWebEngine and QtPdf. When importing a new Qt module, check which wheel ships it. `requirements-dev.txt` adds pytest, ruff and pyright.
-- Personal config is gitignored: `assets.json` (start from `assets.example.json`) and the optional `settings.json`. `.media_cache.json` and `crash.log` are generated. All four live in `AppPaths.app_dir()`: the repo root from source, next to the exe in a build. Look them up with `app_file()`, never relative to `__file__`. Shipped files such as the shaders stay next to the code.
+- Personal config is gitignored: `assets.json` (start from `assets.example.json`) and the optional `settings.json`. `.media_cache.json` and `crash.log` are generated, plus `VaeSlide.log` in a build. They all live in `AppPaths.app_dir()`: the repo root from source, next to the exe in a build. Look them up with `app_file()`, never relative to `__file__`. Shipped files such as the shaders stay next to the code.
 
 ## Checks and CI
 
@@ -26,7 +26,11 @@ VaeSlide / VaeScroll: a scrolling screensaver written in Python with PySide6. Im
 
 Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`. CI (`.github/workflows/ci.yml`) runs all three on `windows-latest` for pushes to `master` and for pull requests. CI has no GPU, so the GL tests skip there: run `pytest --gl` locally after GL changes.
 
-**Build:** `python -m PyInstaller packaging/VaeSlide.spec --noconfirm` (from `requirements-build.txt`) makes `dist/VaeSlide/`. On pushes to `master`, CI's `build` job runs it after the checks, smoke-tests the exe offscreen with `--quit-after 5`, and uploads the folder as an artifact. It's a matrix with only Windows so far. New data files the app reads at runtime must be added to the spec's `datas`, or the build won't have them. A new import gets picked up automatically.
+**Build:** `python -m PyInstaller packaging/VaeSlide.spec --noconfirm` (from `requirements-build.txt`) makes `dist/VaeSlide/`. On pushes to `master`, CI's `build` job runs it after the checks, runs `packaging/smoke_test.ps1` offscreen, and uploads the folder as an artifact. It's a matrix with only Windows so far. New data files the app reads at runtime must be added to the spec's `datas`, or the build won't have them. A new import gets picked up automatically.
+
+- The build is windowed (`console=False`): there's no `sys.stdout`/`sys.stderr`, so nothing may rely on `print()` or a console. `main()` sends the log to `VaeSlide.log` when `AppPaths.is_frozen()`.
+- A new bundled dependency needs a row in `packaging/THIRD-PARTY-NOTICES.md`.
+- **Releases:** `src/Version.py` holds `VERSION`, used by `--version`, the log and the exe's file properties. Pushing a tag `v<VERSION>` makes CI check the tag matches it, build, and publish a GitHub Release (the `release` job, the only one with write permission) with the tag message as the notes.
 
 - Ruff doesn't sort imports or enforce line length.
 - pyright turns off the attribute and Optional rules for `tests/` only, because of the fakes there.
@@ -68,7 +72,8 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 | `AssetLoader.py`, `ImageCache.py`, `MediaCache.py` | Background image loading, the full-resolution image cache, and the persisted dimensions cache. |
 | `Settings.py` | `get_settings()`, sections, `@section_config`. |
 | `AppPaths.py` | `app_dir()` and `app_file()`: where the user's files are (see Running). |
-| `Diagnostics.py` | Logging, excepthooks, faulthandler to `crash.log`, the Qt message handler. `main()` calls `install()`; importing any module has no side effects. |
+| `Diagnostics.py` | Logging (to the console and/or a rotating log file, see `log_handlers()`), excepthooks, faulthandler to `crash.log`, the Qt message handler. `main()` calls `install()`; importing any module has no side effects. |
+| `Version.py` | `VERSION`; see Releases under Checks and CI. |
 | `src/shaders/` | All GLSL: `common/` (the vertex shader, the fragment header and main), `tile/` and `transition/` (an `inputs.glsl` each, plus one file per effect). |
 
 ## Rules that matter
