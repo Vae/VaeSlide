@@ -282,6 +282,13 @@ def test_missing_or_invalid_assets_file(tmp_path, contents):
     assert read_asset_sources(str(path)) == []
 
 
+def test_a_missing_assets_file_says_how_to_make_one(tmp_path, caplog):
+    assert read_asset_sources(str(tmp_path / "assets.json")) == []
+    assert "No assets.json in" in caplog.text
+    assert "copy assets.example.json in that folder to assets.json" in caplog.text
+    assert "Could not load" not in caplog.text
+
+
 # ----------------------------------------------------------------------
 # Image scanner
 # ----------------------------------------------------------------------

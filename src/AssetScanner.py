@@ -119,6 +119,14 @@ def read_asset_sources(assets_path: str = DEFAULT_ASSETS_PATH) -> List[AssetSour
     try:
         with open(assets_path, "r", encoding="utf-8") as f:
             data = json.load(f)
+    except FileNotFoundError:
+        # The usual first run after cloning (or unpacking a build)
+        folder = os.path.dirname(os.path.abspath(assets_path))
+        logger.warning("No assets.json in %s, so only mazes and 3D pipes will be shown. To show your "
+                       "pictures and videos, copy assets.example.json in that folder to assets.json "
+                       "and list your folders in it (see \"Point it at your pictures\" in README.md).",
+                       folder)
+        return []
     except (OSError, json.JSONDecodeError) as e:
         logger.error("Could not load %s: %s", os.path.abspath(assets_path), e)
         return []

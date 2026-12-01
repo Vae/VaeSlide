@@ -1,0 +1,17 @@
+# Store text files with LF line endings, and check them out with LF on every
+# PC, whatever git's core.autocrlf is set to there. Editors and Python on
+# Windows handle LF fine.
+* text=auto eol=lf
+
+# Windows batch files need CRLF to run reliably
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files: never touch their bytes
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.mp4 binary
+*.webm binary

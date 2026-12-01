@@ -122,3 +122,4 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 ## Notes
 
 - Paths are normalized to forward slashes throughout the code.
+- Text files are UTF-8 with LF line endings (`.gitattributes` enforces LF). Don't write files with PowerShell 5.1's `Set-Content` or `>`, which produce UTF-16 or a BOM.
