@@ -119,18 +119,30 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # The only job that can write to the repository, and only to create the release
+    # The only job that can write to the repository, and only to create the release.
+    # actions: read lets it download this run's build artifacts.
     permissions:
       contents: write
+      actions: read
     env:
       TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: VaeSlide-*
-          path: artifacts
+      - name: Download the builds
+        # Each into artifacts/<artifact name>/. Not actions/download-artifact: when its
+        # pattern matches only one artifact, it extracts straight into the path without
+        # the name folder, so the platform name is lost.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq '.artifacts[].name | select(startswith("VaeSlide-"))')
+          if [[ -z "$names" ]]; then echo "No VaeSlide-* artifacts in this run" >&2; exit 1; fi
+          for name in $names; do
+            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --name "$name" --dir "artifacts/$name"
+          done
+          ls -l artifacts
 
       - name: Zip each platform
         # Each zip holds one VaeSlide folder, so unzipping doesn't scatter files
