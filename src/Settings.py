@@ -157,7 +157,7 @@ class Settings(SettingsSection):
         },
         # How a swapped tile changes to its new asset (src/Transitions.py; each type in src/Transition<Name>.py)
         "tile transition": {
-            # "random" (a different pick each swap), "none", or one of: fade, star swipe, zoom, spin, mask, blocks
+            # "random" (a different pick each swap), "none", or one of: fade, star swipe, zoom, spin, mask, blocks, wet plate
             "type": "random",
             "seconds": 1.0,      # transition length; 0 = swap instantly
             "star points": 5,    # star swipe: number of points (3..12)
@@ -166,7 +166,9 @@ class Settings(SettingsSection):
             "mask softness": 0.15,  # mask: width of the soft edge, 0 (hard) .. 1
             "blocks rows": 14,       # blocks: rows of blocks across the tile's height (2..40)
             "blocks seconds": 6.0,  # blocks: its own length, as stacking takes a while; 0 = use "seconds"
-            "use shaders": True,    # false: shader transitions (mask) use their QPainter version
+            "wet plate seconds": 5.0,  # wet plate: its own length, to watch it develop; 0 = use "seconds"
+            "wet plate flaws": 1.0,    # wet plate: 0..1, strength of the dark margins, streaks and comets
+            "use shaders": True,    # false: shader transitions (mask, wet plate) use their QPainter version
         },
         # Left-clicking a tile zooms it to fill its screen (keeping its shape) over the blurred
         # layers, which ease to a stop while every other tile pauses (src/TileFocus.py).

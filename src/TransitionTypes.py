@@ -15,9 +15,10 @@ from src.TransitionMask import MaskTransition
 from src.Transitions import Transition
 from src.TransitionSpin import SpinTransition
 from src.TransitionStarSwipe import StarSwipeTransition
+from src.TransitionWetPlate import WetPlateTransition
 from src.TransitionZoom import ZoomTransition
 
 TRANSITIONS: Dict[str, Type[Transition]] = {
     cls.NAME: cls for cls in (FadeTransition, StarSwipeTransition, ZoomTransition, SpinTransition, MaskTransition,
-                BlocksTransition)
+                BlocksTransition, WetPlateTransition)
 }

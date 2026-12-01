@@ -32,14 +32,14 @@ logger = logging.getLogger(__name__)
 MaskFn = Callable[[int, int, random.Random], np.ndarray]
 
 
-def _grid(w: int, h: int) -> Tuple[np.ndarray, np.ndarray]:
+def grid(w: int, h: int) -> Tuple[np.ndarray, np.ndarray]:
     """Pixel-centre coordinates scaled to 0..1 on the longer side (so shapes aren't stretched)."""
     size = max(w, h)
     ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
     return (xs + 0.5) / size, (ys + 0.5) / size
 
 
-def _value_noise(w: int, h: int, cells: int, rng: random.Random) -> np.ndarray:
+def value_noise(w: int, h: int, cells: int, rng: random.Random) -> np.ndarray:
     """
     Smooth random values: random numbers on a coarse grid (`cells` across the
     longer side), blended between grid points with smoothstep. Kept in
@@ -66,19 +66,19 @@ def _value_noise(w: int, h: int, cells: int, rng: random.Random) -> np.ndarray:
 
 def mask_noise(w: int, h: int, rng: random.Random) -> np.ndarray:
     """Soft random blobs: a dissolve that blooms in patches."""
-    return _value_noise(w, h, 6, rng) + 0.35 * _value_noise(w, h, 17, rng)
+    return value_noise(w, h, 6, rng) + 0.35 * value_noise(w, h, 17, rng)
 
 
 def mask_linear(w: int, h: int, rng: random.Random) -> np.ndarray:
     """A straight wipe at a random angle."""
-    xs, ys = _grid(w, h)
+    xs, ys = grid(w, h)
     angle = rng.uniform(0.0, 2.0 * math.pi)
     return xs * math.cos(angle) + ys * math.sin(angle)
 
 
 def mask_radial(w: int, h: int, rng: random.Random) -> np.ndarray:
     """A circle opening from a random point (or closing in on it)."""
-    xs, ys = _grid(w, h)
+    xs, ys = grid(w, h)
     cx, cy = rng.uniform(0.2, 0.8) * w / max(w, h), rng.uniform(0.2, 0.8) * h / max(w, h)
     distance = np.hypot(xs - cx, ys - cy)
     return distance if rng.random() < 0.5 else -distance
@@ -86,7 +86,7 @@ def mask_radial(w: int, h: int, rng: random.Random) -> np.ndarray:
 
 def mask_clock(w: int, h: int, rng: random.Random) -> np.ndarray:
     """A clock-hand sweep around the centre, from a random start, either way round."""
-    xs, ys = _grid(w, h)
+    xs, ys = grid(w, h)
     cx, cy = 0.5 * w / max(w, h), 0.5 * h / max(w, h)
     angle = np.arctan2(ys - cy, xs - cx) - rng.uniform(0.0, 2.0 * math.pi)
     angle = np.mod(angle, 2.0 * math.pi)
@@ -95,7 +95,7 @@ def mask_clock(w: int, h: int, rng: random.Random) -> np.ndarray:
 
 def mask_blinds(w: int, h: int, rng: random.Random) -> np.ndarray:
     """Venetian blinds: stripes that all open at once, vertical or horizontal."""
-    xs, ys = _grid(w, h)
+    xs, ys = grid(w, h)
     bands = rng.randint(5, 10)
     coord = xs * max(w, h) / w if rng.random() < 0.5 else ys * max(w, h) / h  # 0..1 across the tile
     # Small tie-breaker so each stripe opens from one side, not all pixels at once

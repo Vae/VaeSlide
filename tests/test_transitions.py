@@ -17,6 +17,7 @@ from src.Transitions import ActiveTransition, Transition, ease_in_out, new_trans
 from src.TransitionSpin import SpinTransition
 from src.TransitionStarSwipe import StarSwipeTransition, star_config
 from src.TransitionTypes import TRANSITIONS
+from src.TransitionWetPlate import WetPlateTransition, flaw_field, plate_layer, pour_field, wet_plate_config
 from src.TransitionZoom import ZoomTransition
 from helpers import make_strip, meta
 
@@ -66,7 +67,7 @@ def color_at(image: QImage, x: int, y: int) -> QColor:
 # Settings and selection
 # ----------------------------------------------------------------------
 def test_registry():
-    assert set(TRANSITIONS) == {"fade", "star swipe", "zoom", "spin", "mask", "blocks"}
+    assert set(TRANSITIONS) == {"fade", "star swipe", "zoom", "spin", "mask", "blocks", "wet plate"}
     for name, cls in TRANSITIONS.items():
         assert cls.NAME == name and issubclass(cls, Transition)
 
@@ -74,12 +75,14 @@ def test_registry():
 def test_config_validation(use_settings):
     use_settings({"tile transition": {"type": "wobble", "seconds": -2, "star points": 50,
                                       "mask shape": "hexagons", "mask softness": 3,
-                                      "blocks rows": 1, "blocks seconds": -1}})
+                                      "blocks rows": 1, "blocks seconds": -1,
+                                      "wet plate seconds": -3, "wet plate flaws": 2}})
     cfg = transition_config()
     assert (cfg.type, cfg.seconds) == ("random", 0.0)
     assert star_config().points == 12
     assert (mask_config().shape, mask_config().softness) == ("random", 1.0)
     assert (blocks_config().rows, blocks_config().seconds) == (2, 0.0)
+    assert (wet_plate_config().seconds, wet_plate_config().flaws) == (0.0, 1.0)
 
 
 # ----------------------------------------------------------------------
@@ -429,3 +432,56 @@ def test_blocks_runs_for_its_own_seconds(use_settings, solid_type):
     assert b.transition.duration == 4.0
     use_settings({"tile transition": {"type": "blocks", "seconds": 1.5, "blocks seconds": 0}})
     assert BlocksTransition().duration(1.5) == 1.5
+
+
+# ----------------------------------------------------------------------
+# Wet plate
+# ----------------------------------------------------------------------
+def test_wet_plate_fields():
+    rng = random.Random(4)
+    pour = pour_field(120, 70, (0.0, 0.0), rng)
+    assert pour.shape == (70, 120) and pour.min() == 0.0 and pour.max() == 1.0
+    assert pour[2, 2] < 0.1 and pour[-3, -3] > 0.9  # spreads from the corner it's poured on
+    flaws = flaw_field(120, 70, (0.0, 0.0), rng)
+    assert flaws.shape == (70, 120) and 0.0 <= flaws.min() and flaws.max() <= 1.0
+    assert flaws[0].mean() > 0.6 and flaws[30:40, 50:70].mean() < 0.3  # dark margins, a mostly clean middle
+
+
+def test_wet_plate_phases():
+    """Coated black, developed into a cream-and-black positive with a wet edge, then left for the colour."""
+    pour = np.linspace(0.0, 1.0, 11, dtype=np.float32)[None, :]
+    flaws = np.zeros_like(pour)
+    white, red = np.ones((1, 11, 4), np.float32), np.tile(np.array([1, 0, 0, 1], np.float32), (1, 11, 1))
+
+    coating = plate_layer(white, pour, flaws, 0.1)[0]
+    assert coating[0, 3] == 1.0 and coating[-1, 3] == 0.0  # the collodion is half way across
+    assert plate_layer(white, pour, flaws, 0.21)[0, :, 3].min() == 1.0  # covered
+    assert plate_layer(white, pour, flaws, 0.21)[0, :, :3].max() < 0.1  # and black
+
+    developing = plate_layer(white, pour, flaws, 0.45)[0]
+    assert developing[0, 0] > 0.8 and developing[-1, 0] < 0.1  # rising out of the black from the start
+    developed = plate_layer(white, pour, flaws, 0.75)[0]
+    assert np.allclose(developed[:, :3], [0.88, 0.84, 0.74], atol=0.01)  # all cream
+    assert plate_layer(red, pour, flaws, 0.75)[0, :, 0].max() < 0.2  # red comes out dark
+    assert plate_layer(white, pour, np.ones_like(pour), 0.75)[0, :, 0].max() < 0.1  # and flaws darken it
+
+    wet = plate_layer(np.tile(np.array([0, 0, 0, 1], np.float32), (1, 11, 1)), pour, flaws, 0.45)[0]
+    assert wet[:, 0].max() > 0.2  # a silvery edge even over black
+
+
+def test_wet_plate_runs_for_its_own_seconds(use_settings):
+    use_settings({"tile transition": {"seconds": 1.0, "wet plate seconds": 4.0}})
+    assert WetPlateTransition().duration(1.0) == 4.0
+    use_settings({"tile transition": {"seconds": 1.5, "wet plate seconds": 0}})
+    assert WetPlateTransition().duration(1.5) == 1.5
+
+
+def test_wet_plate_fields_are_capped_and_follow_the_size(qapp):
+    effect = WetPlateTransition(rng=random.Random(1))
+    assert effect.fields_for(1920, 1080)[0].shape == (360, 640)
+    assert effect.fields_for(80, 60)[1].shape == (60, 80)
+
+
+def test_wet_plate_without_flaws(qapp):
+    effect = WetPlateTransition(flaws=0.0, rng=random.Random(1))
+    assert effect.fields_for(50, 40)[1].max() == 0.0

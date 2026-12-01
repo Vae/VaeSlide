@@ -17,6 +17,7 @@ import helpers
 from src import GLSupport, Transitions
 from src.TransitionMask import MaskTransition
 from src.Transitions import ShaderTransition
+from src.TransitionWetPlate import WetPlateTransition
 from helpers import meta, mismatch, pixels
 
 W, H = 160, 90
@@ -71,6 +72,16 @@ def test_mask_shader_matches_the_fallback(gl, quad_type, progress, softness):
     gl_image = render_gl(lambda p: gpu.draw(p, old, new, progress))
     raster_image = render_raster(lambda p: cpu.draw_fallback(p, old, new, progress))
     # Only the mask's edge may differ slightly (texture filtering vs. QImage scaling)
+    assert mismatch(gl_image, raster_image) < 0.02
+    gpu.release()
+
+
+@pytest.mark.parametrize("progress", [0.0, 0.1, 0.3, 0.45, 0.6, 0.75, 0.9, 1.0])
+def test_wet_plate_shader_matches_the_fallback(gl, quad_type, progress):
+    old, new = pair(quad_type)
+    gpu, cpu = WetPlateTransition(rng=random.Random(5)), WetPlateTransition(rng=random.Random(5))
+    gl_image = render_gl(lambda p: gpu.draw(p, old, new, progress))
+    raster_image = render_raster(lambda p: cpu.draw_fallback(p, old, new, progress))
     assert mismatch(gl_image, raster_image) < 0.02
     gpu.release()
 
