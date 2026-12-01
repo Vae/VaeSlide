@@ -60,7 +60,7 @@ def windows_version_info():
 a = Analysis(  # noqa: F821
     [os.path.join(SPECPATH, "launcher.py")],  # noqa: F821
     pathex=[ROOT],
-    # Shipped with the app and read next to the code (GLSupport.SHADER_DIR)
+    # Shipped with the app and read next to the code (GLShaders.SHADER_DIR)
     datas=[(os.path.join(ROOT, "src", "shaders"), "src/shaders")],
     # Never imported by the app; some are pulled in by optional imports in its dependencies
     excludes=["tkinter", "matplotlib", "IPython", "pytest"],

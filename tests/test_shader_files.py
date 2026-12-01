@@ -14,11 +14,11 @@ import pytest
 from PySide6.QtGui import QImage
 
 import helpers
-from src import GLSupport, TileShaders, Transitions
-from src.GLSupport import SOURCE_NUMBER_BASE, compose_source, shader_path
+from src import GLShaders, TileShaders, Transitions
+from src.GLShaders import SOURCE_NUMBER_BASE, compose_source, shader_path
 from src.Transitions import ShaderTransition
 from src.TransitionTypes import TRANSITIONS
-from src.TileShaders import TILE_SHADERS
+from src.TileShaderTypes import TILE_SHADERS
 from helpers import meta, pixels
 
 W, H = 64, 36
@@ -33,12 +33,12 @@ def all_specs():
 # Without GL
 # ----------------------------------------------------------------------
 def test_every_shader_file_exists():
-    files = {GLSupport.VERTEX_FILE, GLSupport.HEADER_FILE, GLSupport.MAIN_FILE}
+    files = {GLShaders.VERTEX_FILE, GLShaders.HEADER_FILE, GLShaders.MAIN_FILE}
     for _, parts in all_specs():
         files.update(parts)
     missing = [f for f in files if not os.path.isfile(shader_path(f))]
     assert not missing
-    assert len(all_specs()) == 2 + len(TileShaders.TILE_SHADERS)  # the mask and wet plate transitions and every tile shader
+    assert len(all_specs()) == 2 + len(TILE_SHADERS)  # the mask and wet plate transitions and every tile shader
 
 
 def test_compose_puts_one_version_first_and_marks_each_file(tmp_path):
@@ -47,7 +47,7 @@ def test_compose_puts_one_version_first_and_marks_each_file(tmp_path):
     a.write_text("#version 330\nfloat x;\n")
     b.write_text("float y;\nfloat z;\n")
     lines = compose_source((str(a), str(b))).splitlines()
-    assert lines[0] == GLSupport.GLSL_VERSION
+    assert lines[0] == GLShaders.GLSL_VERSION
     assert sum(line.startswith("#version") for line in lines) == 1
     # Each file's text keeps its line numbers after its #line marker
     first = lines.index(f"#line 1 {SOURCE_NUMBER_BASE}")
@@ -63,20 +63,20 @@ def test_compose_puts_one_version_first_and_marks_each_file(tmp_path):
 ])
 def test_error_locations_name_the_file(log, expected):
     files = ("tile/inputs.glsl", "tile/water_drop.glsl")
-    assert expected in GLSupport._readable_log(log, files)
+    assert expected in GLShaders._readable_log(log, files)
 
 
 def test_unrelated_numbers_in_a_log_are_left_alone():
     files = ("tile/inputs.glsl",)
-    assert GLSupport._readable_log("0(3) : error C0000: 330(2)", files) == "0(3) : error C0000: 330(2)"
+    assert GLShaders._readable_log("0(3) : error C0000: 330(2)", files) == "0(3) : error C0000: 330(2)"
 
 
 def test_precompile_lists_follow_the_settings(use_settings):
     assert {name for name, _ in Transitions.shader_programs()} == {"transition mask", "transition wet plate"}
     assert [name for name, _ in TileShaders.shader_programs()] == [
-        f"tile shader {name}" for name in TileShaders.TILE_SHADERS]
+        f"tile shader {name}" for name in TILE_SHADERS]
     use_settings({"tile transition": {"use shaders": False},
-                  "tile shaders": {name: {"enabled": name == "hue rotate"} for name in TileShaders.TILE_SHADERS}})
+                  "tile shaders": {name: {"enabled": name == "hue rotate"} for name in TILE_SHADERS}})
     assert Transitions.shader_programs() == []
     assert [name for name, _ in TileShaders.shader_programs()] == ["tile shader hue rotate"]
     use_settings({"tile transition": {"type": "fade"}, "tile shaders": {"enabled": False}})
@@ -88,7 +88,7 @@ def test_precompile_lists_follow_the_settings(use_settings):
 # ----------------------------------------------------------------------
 @pytest.fixture
 def reload_now(monkeypatch):
-    monkeypatch.setattr(GLSupport, "RELOAD_SECONDS", 0.0)
+    monkeypatch.setattr(GLShaders, "RELOAD_SECONDS", 0.0)
 
 
 def solid(rgb: str) -> str:
@@ -172,7 +172,7 @@ def test_precompile_builds_every_shader(gl, caplog):
     built = []
 
     def paint(painter):
-        built.append(GLSupport.precompile(all_specs()))
+        built.append(GLShaders.precompile(all_specs()))
 
     with caplog.at_level(logging.INFO):
         helpers.render_gl(paint, (8, 8))

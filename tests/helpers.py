@@ -4,7 +4,7 @@ import numpy as np
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
-from src import GLSupport
+from src import GLContext
 from src.HorizontalStrip import HorizontalStrip, StripConfig
 from src.Tile import MetaTile, TileContext
 
@@ -37,7 +37,7 @@ class GLCanvas(QOpenGLWidget):
         self.resize(*size)
 
     def paintGL(self):  # noqa: N802
-        GLSupport.collect_garbage()
+        GLContext.collect_garbage()
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor("black"))
         painter.translate(*self._origin)

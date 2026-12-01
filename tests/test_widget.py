@@ -9,7 +9,8 @@ from src.AssetLibrary import AssetPools, load_asset_pools
 from src.FrameStats import FrameStats
 from src.MediaCache import MediaCache
 from src.ScrollLayer import LayerConfig
-from src.ScrollWidget import EndlessScrollWidget, archive_file
+from src.AssetArchive import archive_file
+from src.ScrollWidget import EndlessScrollWidget
 from src.ScrollWidgetGL import GLEndlessScrollWidget
 from helpers import meta
 

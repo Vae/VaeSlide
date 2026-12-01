@@ -25,7 +25,7 @@ from typing import ClassVar, Dict, List, Optional, Tuple, Type
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QPainter
 
-from src import GLSupport, TileShaders
+from src import GLContext, GLDrawing, GLShaders, TileShaders
 from src.Settings import get_settings, section_config
 from src.Tile import Tile
 
@@ -88,7 +88,7 @@ class ShaderTransition(Transition):
     The shader gets both tiles (drawn with their own tile shaders) as
     textures. SHADER is its GLSL file under src/shaders (e.g.
     "transition/mask.glsl"), which defines `vec4 shade(vec2 uv)`, returning
-    the blended, premultiplied colour (see GLSupport for what comes before
+    the blended, premultiplied colour (see GLShaders for what comes before
     and after it). It comes after transition/inputs.glsl:
 
         vec2 uv;                    // 0..1 across the tile, (0, 0) at the top left
@@ -106,14 +106,14 @@ class ShaderTransition(Transition):
     INPUTS: ClassVar[str] = "transition/inputs.glsl"
 
     @classmethod
-    def program_spec(cls) -> GLSupport.ProgramSpec:
+    def program_spec(cls) -> GLShaders.ProgramSpec:
         return f"transition {cls.NAME}", (cls.INPUTS, cls.SHADER)
 
     def __init__(self):
         self._targets = None  # (old TileTarget, new TileTarget), made on the first GL draw
 
     def draw(self, painter: QPainter, old: Tile, new: Tile, progress: float) -> None:
-        use_gl = transition_config().use_shaders and GLSupport.is_gl_painter(painter)
+        use_gl = transition_config().use_shaders and GLContext.is_gl_painter(painter)
         if not (use_gl and self._draw_gl(painter, old, new, progress)):
             self.draw_fallback(painter, old, new, progress)
 
@@ -130,29 +130,29 @@ class ShaderTransition(Transition):
 
     def _draw_gl(self, painter: QPainter, old: Tile, new: Tile, progress: float) -> bool:
         rect = tile_rect(new)
-        state = GLSupport.PaintState.of(painter, rect)
+        state = GLDrawing.PaintState.of(painter, rect)
         if not state.visible():
             return True  # nothing to draw
-        program = GLSupport.shader_program(*self.program_spec())
+        program = GLShaders.shader_program(*self.program_spec())
         if program is None:
             return False
         if self._targets is None:
-            self._targets = (GLSupport.TileTarget(), GLSupport.TileTarget())
+            self._targets = (GLDrawing.TileTarget(), GLDrawing.TileTarget())
         old_target, new_target = self._targets
 
         def set_uniforms(p) -> None:
             size = old_target.size
-            GLSupport.set_sampler(p, "old_tile", 0)
-            GLSupport.set_sampler(p, "new_tile", 1)
-            GLSupport.set_uniform(p, "progress", progress)
-            GLSupport.set_uniform(p, "size", size.width(), size.height())
+            GLShaders.set_sampler(p, "old_tile", 0)
+            GLShaders.set_sampler(p, "new_tile", 1)
+            GLShaders.set_uniform(p, "progress", progress)
+            GLShaders.set_uniform(p, "size", size.width(), size.height())
             self.set_uniforms(p, new, progress)
 
-        with GLSupport.native_painting(painter) as gl:
+        with GLContext.native_painting(painter) as gl:
             old_target.render(gl, old.paint, rect, state.scale, key=TileShaders.paint_key(old))
             new_target.render(gl, new.paint, rect, state.scale, key=TileShaders.paint_key(new))
             extra = self.extra_textures(new)
-            GLSupport.draw_quad(gl, program, state, (old_target.texture_id, new_target.texture_id, *extra),
+            GLDrawing.draw_quad(gl, program, state, (old_target.texture_id, new_target.texture_id, *extra),
                                 set_uniforms)
         return True
 
@@ -203,7 +203,7 @@ def transition_config() -> TransitionConfig:
     )
 
 
-def shader_programs() -> List[GLSupport.ProgramSpec]:
+def shader_programs() -> List[GLShaders.ProgramSpec]:
     """The programs of the shader transitions that can be picked, for precompiling."""
     cfg = transition_config()
     if not cfg.use_shaders or cfg.type == "none" or cfg.seconds <= 0:

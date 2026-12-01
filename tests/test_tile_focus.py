@@ -8,6 +8,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QMouseEvent
 
 import src.HorizontalStrip as strip_module
+import src.ScrollWidget as widget_module
 from src.AssetLibrary import AssetPools
 from src.ScrollLayer import LayerConfig
 from src.ScrollWidget import EndlessScrollWidget
@@ -317,3 +318,32 @@ def test_right_click_swaps_the_tile_and_doesnt_quit(widget, monkeypatch):
     click(w, 100, front.y + 10)  # zoom it...
     click(w, 100, front.y + 10, Qt.MouseButton.RightButton)  # ...and a right click is ignored meanwhile
     assert len(asked) == 1
+
+
+@pytest.fixture
+def quits(widget, monkeypatch):
+    w, _Fake = widget
+    calls = []
+    monkeypatch.setattr(w, "_shutdown", lambda: calls.append(True))
+    return calls
+
+
+def test_middle_click_archives_the_tile_or_the_zoomed_one(widget, quits, monkeypatch, use_settings):
+    w, _Fake = widget
+    w._settings = use_settings({"archive on middle click": True, "archive directory": "somewhere"})
+    archived = []
+    monkeypatch.setattr(widget_module, "archive_tile", lambda tile, folder: archived.append((tile, folder)))
+    click(w, 100, 300, Qt.MouseButton.MiddleButton)
+    assert len(archived) == 1 and archived[0][1] == "somewhere" and archived[0][0].hit_test(100, 300 - w._layers[1].y)
+    click(w, 100, 300)  # zoom it, then middle-click anywhere
+    click(w, 5, 5, Qt.MouseButton.MiddleButton)
+    assert archived[-1][0] is w._focus.tile and not quits
+
+
+def test_other_clicks_quit(widget, quits, use_settings):
+    w, _Fake = widget
+    w._settings = use_settings({"archive on middle click": False})
+    click(w, 100, 300, Qt.MouseButton.MiddleButton)  # archiving is off
+    assert quits == [True]
+    click(w, 100, 5000)  # below every layer
+    assert quits == [True, True]

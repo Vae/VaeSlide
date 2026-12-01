@@ -14,7 +14,7 @@ from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor, QImage
 
 import helpers
-from src import GLSupport, Transitions
+from src import GLContext, Transitions
 from src.TransitionMask import MaskTransition
 from src.Transitions import ShaderTransition
 from src.TransitionWetPlate import WetPlateTransition
@@ -117,11 +117,11 @@ def test_release_defers_gl_deletes(gl, quad_type):
     old, new = pair(quad_type)
     effect = MaskTransition(shape="radial", rng=random.Random(2))
     render_gl(lambda p: effect.draw(p, old, new, 0.5))
-    GLSupport.collect_garbage()  # nothing to do here: everything is still in use
+    GLContext.collect_garbage()  # nothing to do here: everything is still in use
     effect.release()
-    assert GLSupport.pending_garbage() == 3  # two tile framebuffers and the mask texture
+    assert GLContext.pending_garbage() == 3  # two tile framebuffers and the mask texture
     render_gl(lambda p: None)  # the next paintGL deletes them with the context current
-    assert GLSupport.pending_garbage() == 0
+    assert GLContext.pending_garbage() == 0
 
 
 def test_finish_releases_the_effect(quad_type):

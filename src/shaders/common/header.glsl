@@ -1,5 +1,5 @@
 #version 330
-// The start of every fragment shader. GLSupport.shader_program puts the
+// The start of every fragment shader. GLShaders.shader_program puts the
 // shader's own files after this, then main.glsl, which calls their shade().
 in vec2 uv;      // 0..1 across the quad, (0, 0) at the top left
 out vec4 color;

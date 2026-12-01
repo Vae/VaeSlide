@@ -5,16 +5,14 @@ renderer is in ScrollWidgetGL.py, and VaeScroll.create_widget() picks one.
 """
 
 import logging
-import os
-import shutil
 import time
-from pathlib import Path
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, List, Optional, Tuple
 
 from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
 
+from src.AssetArchive import archive_tile
 from src.AssetLibrary import AssetPools
 from src.AssetLoader import AssetLoader
 from src.FrameClock import REFERENCE_FPS, FrameClock
@@ -36,19 +34,6 @@ def load_layer_configs() -> List[LayerConfig]:
         logger.error("No valid layers in settings.json; using default layers.")
         configs = parse_layer_configs(Settings.DEFAULTS["layers"])
     return configs
-
-
-def archive_file(filename: str, archive_dir: str) -> bool:
-    """Move `filename` into `archive_dir`, creating the folder if needed. Logs and returns False on failure."""
-    try:
-        # Without this, moving into a missing directory would rename the file instead
-        os.makedirs(archive_dir, exist_ok=True)
-        shutil.move(filename, archive_dir)
-    except (OSError, shutil.Error) as e:
-        logger.error("Failed to archive %s to %s: %s", filename, archive_dir, e)
-        return False
-    logger.info("Archived asset: %s -> %s", filename, archive_dir)
-    return True
 
 
 # The type checker should see the mixin as a QWidget, because it calls QWidget methods.
@@ -297,57 +282,59 @@ class ScrollWidgetMixin(_MixinBase):
         self._shutdown()
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
-        if self._focus is not None:
-            # While a tile is zoomed in, clicks are about that tile
-            if event.button() == Qt.MouseButton.LeftButton:
-                self._focus.leave()
-                return
-            if event.button() == Qt.MouseButton.MiddleButton and self._settings.get("archive on middle click"):
-                self._archive_tile(self._focus.tile)
-                return
-            if event.button() == Qt.MouseButton.RightButton:
-                return  # swapping the zoomed tile would end the zoom; ignore it rather than quit
-        # Hit test all layers from front to back
-        for layer in reversed(self._layers):
-            tile = layer.hit_test(event.position().x(), event.position().y())
-            if tile and event.button() == Qt.MouseButton.LeftButton:
-                logger.info("Clicked tile: %s", tile.describe())
-                if focus_config().enabled and self._focus is None:
-                    self._start_focus(tile, layer, event.position())
-                return
-            if tile and event.button() == Qt.MouseButton.RightButton:
-                self._swap_tile(tile, layer)
-                return
-            if (tile and event.button() == Qt.MouseButton.MiddleButton
-                    and self._settings.get("archive on middle click")):
-                self._archive_tile(tile)
-                return
-
-        self._shutdown()
-
-    def _swap_tile(self, tile: Tile, layer: ScrollLayer) -> None:
-        """Right click: swap the tile to another asset now, through a transition."""
-        if layer.layout.swap_now(tile):
-            logger.info("Swapping tile: %s", tile.describe())
-        else:
-            logger.info("Tile %s has nothing to swap to: no other asset has its shape.",
-                        tile.meta_tile.resource_filename)
-
-    def _archive_tile(self, tile: Tile) -> None:
-        """Middle click: archive the tile's file."""
-        if Path(tile.meta_tile.resource_filename).is_file():
-            self._archive(tile.meta_tile.resource_filename)
-        else:
-            # e.g. procedural maze tiles have no file; don't fall through to quitting
-            logger.info("Tile %s has no file to archive.", tile.meta_tile.resource_filename)
-
-    def _archive(self, filename: str) -> None:
-        """Move an asset into the archive directory configured in settings.json."""
-        archive_dir = self._settings.get("archive directory")
-        if not archive_dir:
-            logger.warning("Cannot archive %s: no \"archive directory\" set in settings.json.", filename)
+        button = event.button()
+        if self._focus is not None and self._click_while_focused(button):
             return
-        archive_file(filename, archive_dir)
+        if self._click_tile(button, event.position()):
+            return
+        self._shutdown()  # any other click quits, like any key
+
+    def _click_while_focused(self, button: Qt.MouseButton) -> bool:
+        """While a tile is zoomed in, clicks are about that tile. True if handled."""
+        assert self._focus is not None
+        if button == Qt.MouseButton.LeftButton:
+            self._focus.leave()  # anywhere
+            return True
+        if button == Qt.MouseButton.MiddleButton and self._settings.get("archive on middle click"):
+            archive_tile(self._focus.tile, self._settings.get("archive directory"))
+            return True
+        # Swapping the zoomed tile would end the zoom; ignore it rather than quit
+        return button == Qt.MouseButton.RightButton
+
+    def _click_tile(self, button: Qt.MouseButton, position: QPointF) -> bool:
+        """
+        Left: log the tile and zoom it (see TileFocus). Right: swap it now.
+        Middle: archive its file, if enabled. True if the click was on a tile
+        and did one of these.
+        """
+        hit = self._tile_at(position)
+        if hit is None:
+            return False
+        tile, layer = hit
+        if button == Qt.MouseButton.LeftButton:
+            logger.info("Clicked tile: %s", tile.describe())
+            if focus_config().enabled and self._focus is None:
+                self._start_focus(tile, layer, position)
+            return True
+        if button == Qt.MouseButton.RightButton:
+            if layer.layout.swap_now(tile):
+                logger.info("Swapping tile: %s", tile.describe())
+            else:
+                logger.info("Tile %s has nothing to swap to: no other asset has its shape.",
+                            tile.meta_tile.resource_filename)
+            return True
+        if button == Qt.MouseButton.MiddleButton and self._settings.get("archive on middle click"):
+            archive_tile(tile, self._settings.get("archive directory"))
+            return True  # even when it can't, rather than quit
+        return False
+
+    def _tile_at(self, position: QPointF) -> Optional[Tuple[Tile, ScrollLayer]]:
+        """The tile under `position` and its layer, front layers first."""
+        for layer in reversed(self._layers):
+            tile = layer.hit_test(position.x(), position.y())
+            if tile is not None:
+                return tile, layer
+        return None
 
     def wheelEvent(self, event) -> None:  # noqa: N802
         """Wheel up speeds up the layer under the cursor; wheel down slows it down."""

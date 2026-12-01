@@ -22,7 +22,7 @@ import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPainter
 
-from src import GLSupport
+from src import GLContext, GLDrawing, GLShaders
 from src.Settings import get_settings, section_config
 from src.Tile import Tile
 from src.TransitionMask import equalize, grid, value_noise
@@ -196,18 +196,18 @@ class WetPlateTransition(ShaderTransition):
         fields = self.fields_for(int(new.width), int(new.height))
         if self._textures_of is not fields:  # first draw, or rebuilt for a new size
             self._delete_textures()
-            self._textures = tuple(GLSupport.float_texture(f) for f in fields)
+            self._textures = tuple(GLDrawing.float_texture(f) for f in fields)
             self._textures_of = fields
         assert self._textures is not None
         return tuple(t.textureId() for t in self._textures)
 
     def set_uniforms(self, program, new: Tile, progress: float) -> None:
-        GLSupport.set_sampler(program, "pour", 2)
-        GLSupport.set_sampler(program, "flaws", 3)
+        GLShaders.set_sampler(program, "pour", 2)
+        GLShaders.set_sampler(program, "flaws", 3)
 
     def _delete_textures(self) -> None:
         for texture in self._textures or ():
-            GLSupport.defer_delete(texture)
+            GLContext.defer_delete(texture)
         self._textures = self._textures_of = None
 
     def release(self) -> None:

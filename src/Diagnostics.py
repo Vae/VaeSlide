@@ -26,7 +26,7 @@ LOG_FILE_BACKUPS = 2              # keeping this many old ones (VaeSlide.log.1, 
 
 
 # Qt's shader compile warnings repeat the error with the whole composed source.
-# GLSupport.shader_program logs the same error mapped to file:line, so these are dropped.
+# GLShaders.shader_program logs the same error mapped to file:line, so these are dropped.
 _QT_DUPLICATES = ("QOpenGLShader::compile", "*** Problematic", "QOpenGLShaderProgram::link")
 
 

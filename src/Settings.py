@@ -184,7 +184,7 @@ class Settings(SettingsSection):
             "video min length": 10.0,
             "video max seconds": 300.0,  # longest a video keeps the zoom; <= 0 = no limit
         },
-        # GPU effects on tiles (src/TileShaders.py); only on the "opengl" renderer.
+        # GPU effects on tiles (src/TileShader*.py); only on the "opengl" renderer.
         # Each new tile rolls each enabled shader's chance; a tile can get several.
         # Each shader can be turned off with "enabled": false or "chance": 0. A tile can
         # get several; they run in this order.

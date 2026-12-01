@@ -16,7 +16,7 @@ import numpy as np
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QImage, QPainter
 
-from src import GLSupport
+from src import GLContext, GLDrawing, GLShaders
 from src.Settings import get_settings, section_config
 from src.Tile import Tile
 from src.Transitions import SETTINGS_SECTION, ShaderTransition
@@ -197,19 +197,19 @@ class MaskTransition(ShaderTransition):
     def extra_textures(self, new: Tile) -> Tuple[int, ...]:
         mask = self.mask_for(int(new.width), int(new.height))
         if self._mask_texture_of is not mask:  # first draw, or rebuilt for a new size
-            GLSupport.defer_delete(self._mask_texture)
-            self._mask_texture = GLSupport.float_texture(mask)
+            GLContext.defer_delete(self._mask_texture)
+            self._mask_texture = GLDrawing.float_texture(mask)
             self._mask_texture_of = mask
         assert self._mask_texture is not None
         return (self._mask_texture.textureId(),)
 
     def set_uniforms(self, program, new: Tile, progress: float) -> None:
-        GLSupport.set_sampler(program, "mask", 2)
-        GLSupport.set_uniform(program, "softness", self.softness)
+        GLShaders.set_sampler(program, "mask", 2)
+        GLShaders.set_uniform(program, "softness", self.softness)
 
     def release(self) -> None:
         super().release()
-        GLSupport.defer_delete(self._mask_texture)
+        GLContext.defer_delete(self._mask_texture)
         self._mask_texture = self._mask_texture_of = None
 
     def draw_fallback(self, painter: QPainter, old: Tile, new: Tile, progress: float) -> None:

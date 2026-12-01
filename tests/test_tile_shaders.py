@@ -15,9 +15,15 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor
 
 import helpers
-from src import GLSupport, TileShaders, Transitions
-from src.TileShaders import (TILE_SHADERS, DevelopShader, HueRotateShader, LightSweepShader, OneShotShader,
-                              PanZoomShader, ShockwaveShader, WaterDropShader, shaders_config)
+from src import GLContext, TileShaders, Transitions
+from src.TileShaderDevelop import DevelopShader
+from src.TileShaderHueRotate import HueRotateShader
+from src.TileShaderLightSweep import LightSweepShader
+from src.TileShaderPanZoom import PanZoomShader
+from src.TileShaders import OneShotShader, shaders_config
+from src.TileShaderShockwave import ShockwaveShader
+from src.TileShaderTypes import TILE_SHADERS
+from src.TileShaderWaterDrop import WaterDropShader
 from src.TransitionMask import MaskTransition
 from src.TransitionSpin import SpinTransition
 from src.TransitionStarSwipe import StarSwipeTransition
@@ -552,6 +558,6 @@ def test_finished_drop_frees_its_texture(gl, use_settings, quad_type):
     shader.tick(tile, 0.0, True)
     shader.tick(tile, 0.5, True)
     gl_image(tile.paint)
-    before = GLSupport.pending_garbage()
+    before = GLContext.pending_garbage()
     shader.tick(tile, 1.5, True)  # done
-    assert GLSupport.pending_garbage() == before + 1
+    assert GLContext.pending_garbage() == before + 1

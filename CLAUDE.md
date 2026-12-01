@@ -52,10 +52,11 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 | Module | Role |
 |---|---|
 | `VaeScroll.py` | Entry point only: `main()` parses arguments, loads the assets and starts the widget. `create_widget()` picks the renderer and falls back to raster when GL is unavailable; it lives here because `ScrollWidgetGL` imports `ScrollWidget`. |
-| `ScrollWidget.py` | `ScrollWidgetMixin` holds the widget's behaviour (layout, tick loop, `_paint_scene()`, input), plus the raster `EndlessScrollWidget` and `archive_file()`. `build_layers(assets)` gives each layer the assets of its `LayerConfig.pools`, filtered to its `LayerConfig.types`. |
+| `ScrollWidget.py` | `ScrollWidgetMixin` holds the widget's behaviour (layout, tick loop, `_paint_scene()`, input), plus the raster `EndlessScrollWidget`. Clicks go to `_click_while_focused` while a tile is zoomed, then `_click_tile`; anything they don't handle quits. `build_layers(assets)` gives each layer the assets of its `LayerConfig.pools`, filtered to its `LayerConfig.types`. |
 | `ScrollWidgetGL.py` | `GLEndlessScrollWidget`, which paints through the same `_paint_scene()` with QPainter on Qt's GL engine, and `opengl_available()`. |
 | `FrameStats.py` | The `--frame-stats` logger. |
 | `TileFocus.py` | Left-click zoom: `TileFocus` (one focused tile's zoom timing and drawing), `Backdrop` (the blurred layers behind it, rendered small and blurred with numpy). The widget pauses every strip (`HorizontalStrip.pause(keep)`) while it runs. |
+| `AssetArchive.py` | Middle-click archiving: `archive_file()` and `archive_tile()`. |
 | `AssetLibrary.py` | `load_asset_pools(sources, media_cache)` returns `AssetPools`: every asset, the named pools, and the procedural tiles, which are in every pool. `for_layer(pools, types)` returns a layer's assets. Kept out of `AssetScanner.py`, which the tile modules import, so it can import `TILE_TYPES`. |
 | `FrameClock.py` | How much time a frame advances; see Animation. |
 | `ScrollLayer.py` | One parallax band: a `LayerConfig(speed, overlap, pools, types, height)`, a y offset and a strip. `layer_heights()` turns the configs into each band's fraction of the screen, which `ScrollWidgetMixin._layout_layers()` stacks. |
@@ -65,8 +66,12 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 | `Transitions.py` | Core of how a swapped tile changes: the `Transition` and `ShaderTransition` base classes, the shared `"tile transition"` settings, picking a transition per swap, and the running `ActiveTransition` (`begin`/`finish`/`release`). |
 | `TransitionTypes.py` | The `TRANSITIONS` registry. `Transitions.transition_types()` imports it inside the function, because every transition module imports `Transitions` for its base class; keep it that way to avoid an import cycle. |
 | `TransitionFade.py`, `TransitionStarSwipe.py`, `TransitionZoom.py`, `TransitionSpin.py`, `TransitionMask.py`, `TransitionBlocks.py`, `TransitionWetPlate.py` | One transition each, with its own settings accessor where it has keys (`star_config()`, `mask_config()`, `blocks_config()`, `wet_plate_config()`). `TransitionMask.py` also holds the `MASKS` shapes and the `value_noise` and `equalize` helpers. `TransitionWetPlate.py`'s phase constants are repeated in `wet_plate.glsl`; `test_gl_transitions.py` catches them drifting apart. |
-| `TileShaders.py` | Per-tile GPU effects: `TILE_SHADERS`, in the order they run on a tile. `OneShotShader` is the base for effects that play once as the tile appears (`t` 0→1 over `seconds`). |
-| `GLSupport.py` | GL plumbing: `PaintState`, `shader_program`, `draw_quad`, `TileTarget` (FBO), `float_texture`, deferred deletion. |
+| `TileShaders.py` | Core of the per-tile GPU effects: the `TileShader` and `OneShotShader` base classes (`OneShotShader` plays once as the tile appears, `t` 0→1 over `seconds`), the `read_chance`/`read_seconds`/`read_fraction` helpers for each shader's `read_config`, the shared `"tile shaders"` settings, and the per-tile lifecycle (`assign`, `tick`, `draw`, `release`). |
+| `TileShaderTypes.py` | The `TILE_SHADERS` registry, in the order shaders run on a tile. `TileShaders.tile_shader_types()` imports it inside the function, because every shader module imports `TileShaders` for its base class; keep it that way to avoid an import cycle. |
+| `TileShaderPanZoom.py`, `TileShaderDevelop.py`, `TileShaderHueRotate.py`, `TileShaderWaterDrop.py`, `TileShaderShockwave.py`, `TileShaderLightSweep.py` | One tile shader each, with its config dataclass. |
+| `GLContext.py` | GL plumbing shared by the two below: `is_gl_painter`, `native_painting`, the per-context state (`context_state()`), and deferred deletion. |
+| `GLShaders.py` | Shader programs: composing the GLSL files, building and caching per context, reloading on change, `precompile`, and `set_uniform`/`set_sampler`. |
+| `GLDrawing.py` | Drawing with them: `PaintState`, `TileTarget` (FBO), `float_texture`, and `draw_quad`. |
 | `Tile.py`, `TileTypes.py` | `MetaTile` (an asset), `Tile` (a placed instance), `TileContext` (shared services), and the `TILE_TYPES` registry. |
 | `TileImage.py`, `TileVideo.py`, `TileMaze.py` + `MazeGenerators.py`, `Tile3DPipes.py` | The tile types, each with its scanner. |
 | `AssetScanner.py` | Scanner base class, `read_asset_sources()` for assets.json, and `list_media_files()` (depth-limited, skips dot-folders and the archive folder). |
@@ -110,7 +115,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 - A shader file defines `vec4 shade(vec2 uv)`, returning a premultiplied colour. It goes after its folder's `inputs.glsl`.
   - Sample tile textures with `tile_uv(uv)`, because GL renders them upside down.
   - Transition textures: units 0 and 1 are the old and new tiles, 2–6 are for `extra_textures()`, and 7 is the clip mask.
-  - Set uniforms with `GLSupport.set_uniform`/`set_sampler`, never PySide's `setUniformValue` with plain numbers; its overloads are ambiguous.
+  - Set uniforms with `GLShaders.set_uniform`/`set_sampler`, never PySide's `setUniformValue` with plain numbers; its overloads are ambiguous.
 - Shader programs are cached per context, keyed by the C++ context pointer (`shiboken6.getCppPointer`), not by `id()` of a PySide wrapper. The wrappers aren't stable, and keying by `id()` recompiled every shader on every draw.
   - Files are checked for changes every second and rebuilt. A failed rebuild keeps the previous program; a program that never built returns None, and callers fall back.
   - `initializeGL` precompiles `Transitions.shader_programs() + TileShaders.shader_programs()`. Both lists follow the settings.
@@ -126,7 +131,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 
 - **New tile type:** subclass `Tile` with `TYPE` and `SCANNER` set, and subclass `AssetScanner` (`NEEDS_PATH = False` if it needs no folder). The constructor is `(meta_tile, x, h, ctx)`. Folder scanners list files with `list_media_files` so they honour depth. Add the class to `src/TileTypes.py` and give it a `@section_config` settings section. Override `tick`, `can_swap`, `swap_seconds`, `scroll_factor` (to slow or stop its layer while on screen, as long videos do) or `describe` as needed. `TileMaze` is the simplest complete example.
 - **New transition:** in a new `src/Transition<Name>.py`, subclass `Transition` with `NAME` and `draw(painter, old, new, progress)`, where progress goes 0→1. For a shader transition, subclass `ShaderTransition` instead, with a `SHADER` file in `src/shaders/transition/` and a `draw_fallback` (by default a fade). Add it to the tuple in `src/TransitionTypes.py`, and free per-swap resources in `release()`. Override `duration(seconds)` if it needs a different length from `"seconds"`, as blocks does.
-- **New tile shader:** subclass `TileShader` (or `OneShotShader` for a one-off effect, whose GLSL must end exactly on the plain tile at `t` = 1) with `NAME`, a config dataclass that has `enabled` and `chance` (built by `read_config`), and a `SHADER` file in `src/shaders/tile/`. Override `tick`, `active` or `set_uniforms` as needed, register it in `TILE_SHADERS` at its place in the running order, and add its defaults to `"tile shaders"`. `tests/test_tile_shaders.py` checks every one-shot's timing and its final frame automatically.
+- **New tile shader:** in a new `src/TileShader<Name>.py`, subclass `TileShader` (or `OneShotShader` for a one-off effect, whose GLSL must end exactly on the plain tile at `t` = 1) with `NAME`, a config dataclass that has `enabled` and `chance` (built by `read_config`), and a `SHADER` file in `src/shaders/tile/`. Override `tick`, `active` or `set_uniforms` as needed, register it in `TILE_SHADERS` (`src/TileShaderTypes.py`) at its place in the running order, and add its defaults to `"tile shaders"`. `tests/test_tile_shaders.py` checks every one-shot's timing and its final frame automatically.
 
 ## Notes
 

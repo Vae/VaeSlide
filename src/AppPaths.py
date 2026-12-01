@@ -6,7 +6,7 @@ From source that's the repo root. In a packaged build (PyInstaller sets
 sys.frozen) it's the folder holding the executable, so the user edits the
 files next to VaeSlide.exe rather than inside the bundle. Files that ship
 with the app, such as the shaders, are found next to the code instead
-(GLSupport.SHADER_DIR).
+(GLShaders.SHADER_DIR).
 """
 
 import os
