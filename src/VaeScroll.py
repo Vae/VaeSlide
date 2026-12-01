@@ -6,11 +6,11 @@ A PySide6-based screensaver featuring seamless horizontal parallax scrolling.
 Asset folders come from assets.json and settings from settings.json.
 
 Usage (from the repo root):
-    python -m src.VaeScroll             # fullscreen across all monitors
-    python -m src.VaeScroll --window    # windowed mode for testing
+    python -m src.VaeScroll # fullscreen across all monitors
+    python -m src.VaeScroll --window # windowed mode for testing
     python -m src.VaeScroll --speed 2.0 # override "global speed" from settings.json
     python -m src.VaeScroll --log-level debug
-    python -m src.VaeScroll --quit-after 10  # exit by itself (smoke tests)
+    python -m src.VaeScroll --quit-after 10 # exit by itself (smoke tests)
     python -m src.VaeScroll --version
 
 This module is the entry point: it parses the command line, picks the

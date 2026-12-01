@@ -33,7 +33,7 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
 ### Swaps and transitions
 - After a random time on screen, a tile swaps in place for another asset of the same aspect ratio, so its neighbours don't move
 - A swap waits until the new asset has loaded, so a slot never flashes blank
-- Transitions: **fade**, **star swipe**, **zoom** (dolly-through), **spin** (perspective card flip), and **mask** (luma wipes shaped as noise, linear, radial, clock or blinds, with a soft edge)
+- Transitions: **fade**, **star swipe**, **zoom** (dolly-through), **spin** (perspective card flip), and **mask** (luma wipes shaped as noise, linear, radial, clock or blinds, with a soft edge), and **blocks** (falling four-cell pieces stack up into the new picture)
 - On OpenGL the mask wipe runs as a GPU shader; elsewhere it uses an equivalent QPainter version
 
 ### OpenGL and shaders

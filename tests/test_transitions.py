@@ -10,6 +10,7 @@ from PySide6.QtGui import QColor, QImage, QPainter
 
 import src.HorizontalStrip as strip_module
 from src import Transitions
+from src.TransitionBlocks import BlocksTransition, blocks_config, plan_stack
 from src.TransitionFade import FadeTransition
 from src.TransitionMask import MASKS, MaskTransition, equalize, mask_config, mask_noise
 from src.Transitions import ActiveTransition, Transition, ease_in_out, new_transition, transition_config
@@ -65,18 +66,20 @@ def color_at(image: QImage, x: int, y: int) -> QColor:
 # Settings and selection
 # ----------------------------------------------------------------------
 def test_registry():
-    assert set(TRANSITIONS) == {"fade", "star swipe", "zoom", "spin", "mask"}
+    assert set(TRANSITIONS) == {"fade", "star swipe", "zoom", "spin", "mask", "blocks"}
     for name, cls in TRANSITIONS.items():
         assert cls.NAME == name and issubclass(cls, Transition)
 
 
 def test_config_validation(use_settings):
     use_settings({"tile transition": {"type": "wobble", "seconds": -2, "star points": 50,
-                                      "mask shape": "hexagons", "mask softness": 3}})
+                                      "mask shape": "hexagons", "mask softness": 3,
+                                      "blocks rows": 1, "blocks seconds": -1}})
     cfg = transition_config()
     assert (cfg.type, cfg.seconds) == ("random", 0.0)
     assert star_config().points == 12
     assert (mask_config().shape, mask_config().softness) == ("random", 1.0)
+    assert (blocks_config().rows, blocks_config().seconds) == (2, 0.0)
 
 
 # ----------------------------------------------------------------------
@@ -373,3 +376,56 @@ def test_active_transition_progress(solid_type):
     assert not active.update(11.0) and active.progress == 0.25
     assert active.update(14.0) and active.progress == 1.0
     assert ActiveTransition(FadeTransition(), old, 0.0, 0.0).update(0.0)
+
+
+# ----------------------------------------------------------------------
+# Blocks
+# ----------------------------------------------------------------------
+@pytest.mark.parametrize("cols, rows, seed", [(1, 2, 0), (3, 5, 1), (10, 6, 2), (17, 8, 3), (40, 6, 4)])
+def test_blocks_stack_fills_the_grid_without_holes_or_overhangs(cols, rows, seed):
+    pieces = plan_stack(cols, rows, random.Random(seed))
+    filled = set()
+    for piece in pieces:
+        assert len(piece.cells) == 4 and not filled & set(piece.cells)
+        for x, y in piece.cells:
+            assert 0 <= x < cols and y < rows
+            # Rests on the floor, an earlier piece or itself: it can fall straight into place
+            assert y == rows - 1 or (x, y + 1) in filled or (x, y + 1) in piece.cells
+            # Nothing above it yet, so its way down is clear
+            assert not any((x, above) in filled for above in range(y))
+        filled |= set(piece.cells)
+        assert max(y for _, y in piece.cells) + 1 == piece.drop_rows
+    assert {(x, y) for x in range(cols) for y in range(rows)} <= filled
+
+
+def test_blocks_uses_every_shape():
+    pieces = plan_stack(30, 12, random.Random(5))
+    widths = {(max(x for x, _ in p.cells) - min(x for x, _ in p.cells) + 1,
+               max(y for _, y in p.cells) - min(y for _, y in p.cells) + 1) for p in pieces}
+    assert {(4, 1), (2, 2), (3, 2), (2, 3)} <= widths
+
+
+def test_blocks_builds_up_from_the_bottom(qapp, solid_type):
+    old, new = pair(solid_type, 160, 90)
+    effect = BlocksTransition(rows=6, rng=random.Random(3))
+
+    def built(image, y0, y1):  # fraction of the band showing the new tile
+        px = [color_at(image, x, y) for x in range(2, 160, 5) for y in range(y0, y1, 3)]
+        return sum(c.blue() > c.red() for c in px) / len(px)
+
+    for progress in (0.4, 0.6):
+        image = render(effect, old, new, progress, (160, 90))
+        assert built(image, 60, 90) > built(image, 0, 30)
+    assert 0.0 < built(render(effect, old, new, 0.6, (160, 90)), 0, 90) < 1.0
+    late = render(effect, old, new, 0.95, (160, 90))
+    assert all(color_at(late, x, y).blue() > 150 and color_at(late, x, y).red() < 100
+               for x in range(3, 160, 13) for y in range(3, 90, 11))
+
+
+def test_blocks_runs_for_its_own_seconds(use_settings, solid_type):
+    use_settings({"tile transition": {"type": "blocks", "seconds": 1.0, "blocks seconds": 4.0}})
+    a, b = (solid_type(meta(n), 0.0, 100, None) for n in "ab")
+    Transitions.begin(b, a, now=0.0)
+    assert b.transition.duration == 4.0
+    use_settings({"tile transition": {"type": "blocks", "seconds": 1.5, "blocks seconds": 0}})
+    assert BlocksTransition().duration(1.5) == 1.5

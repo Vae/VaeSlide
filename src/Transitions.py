@@ -72,6 +72,10 @@ class Transition:
         """
         raise NotImplementedError
 
+    def duration(self, seconds: float) -> float:
+        """How long this transition runs, given the "seconds" setting. Override to run longer or shorter."""
+        return seconds
+
     def release(self) -> None:
         """Called once when the transition ends; free per-swap resources (e.g. GL textures) here."""
 
@@ -254,7 +258,7 @@ def begin(new: Tile, old: Tile, now: float) -> None:
     if effect is None:
         _discard(old)
         return
-    new.transition = ActiveTransition(effect, old, now, transition_config().seconds)
+    new.transition = ActiveTransition(effect, old, now, effect.duration(transition_config().seconds))
 
 
 def finish(tile: Tile) -> None:
