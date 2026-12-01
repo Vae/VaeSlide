@@ -14,7 +14,7 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
 ## Features
 
 ### Scrolling
-- Any number of parallax layers, each with its own speed and vertical overlap
+- Any number of parallax layers, each with its own speed, height and vertical overlap
 - An endless strip on each layer that fills and culls tiles in either direction
 - The mouse wheel speeds up or slows down the layer under the cursor; slowing past zero reverses it
 - Tiles can slow down or stop their own layer: a long video stops it once it's fully on screen, until it has played through once. The layer eases to a stop and back up to speed
@@ -149,7 +149,7 @@ Optional `settings.json` in the repo root. Every key has a built-in default, so 
 {
   "global speed": 1.5,
   "layers": [
-    {"speed": 0.5, "overlap": 0.0},
+    {"speed": 0.5, "height": 0.75},
     {"speed": 2.0, "overlap": 0.1}
   ],
   "tile swap seconds": [8, 12],
@@ -163,6 +163,8 @@ Optional `settings.json` in the repo root. Every key has a built-in default, so 
   }
 }
 ```
+
+Each layer can have a `"height"`, the fraction of the screen height it takes: in the example above, the back layer takes 75% and the front layer gets the rest. Layers without a `"height"` share whatever is left equally, so with none set every layer gets the same share. If the heights don't fill the screen exactly (for example `0.3` and `0.1`), they're scaled until they do, and a warning is logged. An `"overlap"` makes a layer cover the bottom of the one behind it, and the layers' heights grow so the stack still fills the screen.
 
 Turning effects off:
 

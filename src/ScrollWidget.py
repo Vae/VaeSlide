@@ -20,7 +20,7 @@ from src.AssetLoader import AssetLoader
 from src.FrameClock import REFERENCE_FPS, FrameClock
 from src.FrameStats import FrameStats
 from src.ImageCache import ImageCache
-from src.ScrollLayer import LayerConfig, ScrollLayer, parse_layer_configs
+from src.ScrollLayer import LayerConfig, ScrollLayer, layer_heights, parse_layer_configs
 from src.Settings import Settings, get_settings
 from src.Tile import TileContext
 from src.TileTypes import TILE_TYPES
@@ -96,6 +96,8 @@ class ScrollWidgetMixin(_MixinBase):
         self._layers: List[ScrollLayer] = [
             ScrollLayer(cfg, tile_ctx) for cfg in (layers or load_layer_configs())
         ]
+        # Each layer's band height as a fraction of the screen (see layer_heights)
+        self._layer_heights = layer_heights([layer.config for layer in self._layers])
 
         # Background color visible in gaps (if any)
         self._bg_color = QColor("#0a0a0a")
@@ -158,23 +160,23 @@ class ScrollWidgetMixin(_MixinBase):
 
     def _layout_layers(self) -> None:
         """
-        Stack the layers vertically so that layer i overlaps layer i-1 by
-        overlap_i * screen height, and the whole stack exactly fills the screen.
+        Stack the layers vertically, each with its share of the screen height,
+        so that layer i overlaps layer i-1 by overlap_i * screen height and the
+        whole stack exactly fills the screen.
         """
         screen_w = self.width()
         screen_h = self.height()
         if screen_w <= 0 or screen_h <= 0 or not self._layers:
             return
 
-        count = len(self._layers)
-        total_overlap = sum(layer.config.overlap for layer in self._layers[1:])
-        band_h = max(1, int(screen_h * (1.0 + total_overlap) / count))
-
+        # Edges are rounded from exact positions, so the rounding never adds up into a gap
         y = 0.0
-        for i, layer in enumerate(self._layers):
+        for i, (layer, fraction) in enumerate(zip(self._layers, self._layer_heights, strict=True)):
             if i > 0:
-                y += band_h - layer.config.overlap * screen_h
-            layer.set_geometry(int(y), screen_w, band_h)
+                y -= layer.config.overlap * screen_h
+            top, bottom = round(y), round(y + fraction * screen_h)
+            layer.set_geometry(top, screen_w, max(1, bottom - top))
+            y += fraction * screen_h
 
     # ------------------------------------------------------------------
     # Animation loop

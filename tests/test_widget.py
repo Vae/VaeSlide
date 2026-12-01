@@ -45,6 +45,24 @@ def test_ticks_fill_every_layer(widget, procedural_tiles):
     assert front.y < back.y + back.height
 
 
+@pytest.mark.parametrize("configs, expected", [
+    ([LayerConfig(speed=1.0, height=0.75), LayerConfig(speed=1.0, height=0.25)], [(0, 300), (300, 100)]),
+    ([LayerConfig(speed=1.0, height=0.25), LayerConfig(speed=1.0)], [(0, 100), (100, 300)]),
+    ([LayerConfig(speed=1.0)] * 3, [(0, 133), (133, 134), (267, 133)]),  # rounding leaves no gaps
+    ([LayerConfig(speed=1.0, height=0.5), LayerConfig(speed=1.0, overlap=0.1)], [(0, 200), (160, 240)]),
+])
+def test_layers_take_their_share_of_the_height(qapp, configs, expected):
+    w = EndlessScrollWidget(fullscreen=False, layers=configs)
+    try:
+        w._timer.stop()
+        w.resize(800, 400)
+        w._layout_layers()
+        assert [(layer.y, layer.height) for layer in w._layers] == expected
+    finally:
+        w._asset_loader.shutdown()
+        w.close()
+
+
 def test_each_layer_gets_its_pool(qapp, tile_type, caplog):
     tile_type("fake")
     back, front, shared = meta("back.png"), meta("front.png"), meta("shared.png")

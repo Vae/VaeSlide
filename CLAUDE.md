@@ -53,7 +53,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 | `FrameStats.py` | The `--frame-stats` logger. |
 | `AssetLibrary.py` | `load_asset_pools(sources, media_cache)` returns `AssetPools`: every asset, the named pools, and the procedural tiles, which are in every pool. `for_layer(pools, types)` returns a layer's assets. Kept out of `AssetScanner.py`, which the tile modules import, so it can import `TILE_TYPES`. |
 | `FrameClock.py` | How much time a frame advances; see Animation. |
-| `ScrollLayer.py` | One parallax band: a `LayerConfig(speed, overlap, pools, types)`, a y offset and a strip. |
+| `ScrollLayer.py` | One parallax band: a `LayerConfig(speed, overlap, pools, types, height)`, a y offset and a strip. `layer_heights()` turns the configs into each band's fraction of the screen, which `ScrollWidgetMixin._layout_layers()` stacks. |
 | `HorizontalStrip.py` | Placement only: `_tiles` sorted by x, cull and fill in both directions, tile ticks, and scaling its scroll by the tiles that hold it (`Tile.scroll_factor`, eased by `"scroll ease seconds"`). It delegates choosing to its `picker` and swapping to its `swapper`. |
 | `AssetPicker.py` | Weighted random choice per strip; each pick halves that asset's weight. Tile classes can veto (`can_select`) or scale (`selection_weight_multiplier`) candidates; video uses both for its caps. `alternatives()` lists other assets with the same reduced aspect ratio, for swaps. |
 | `TileSwapper.py` | When an on-screen tile swaps in place for an `alternatives()` asset. |

@@ -143,3 +143,51 @@ def test_layers_must_be_a_list(caplog):
     from src.ScrollLayer import parse_layer_configs
     assert parse_layer_configs({"speed": 1}) == []
     assert "must be a list" in caplog.text
+
+
+def test_layers_parse_height(caplog):
+    from src.ScrollLayer import parse_layer_configs
+    layers = parse_layer_configs([
+        {"speed": 1, "height": 0.75},
+        {"speed": 1, "height": 1},
+        {"speed": 1},
+        {"speed": 1, "height": 0},      # invalid: the layer is skipped with an error
+        {"speed": 1, "height": 75},     # a percentage, not a fraction
+        {"speed": 1, "height": "25%"},
+        {"speed": 1, "height": True},
+    ])
+    assert [layer.height for layer in layers] == [0.75, 1.0, None]
+    assert caplog.text.count("\"height\" must be a fraction of the screen height") == 4
+
+
+# ----------------------------------------------------------------------
+# layer_heights(): each layer's share of the screen
+# ----------------------------------------------------------------------
+def heights(*layers):
+    from src.ScrollLayer import LayerConfig, layer_heights
+    return layer_heights([LayerConfig(speed=1.0, **kwargs) for kwargs in layers])
+
+
+def test_layers_without_heights_share_the_screen_equally():
+    assert heights({}, {}, {}) == pytest.approx([1 / 3] * 3)
+    assert heights({}, {"overlap": 0.1}) == pytest.approx([0.55, 0.55])  # overlaps make the bands taller
+    assert heights() == []
+
+
+def test_layer_heights_split_the_screen():
+    assert heights({"height": 0.75}, {"height": 0.25}) == pytest.approx([0.75, 0.25])
+    assert heights({"height": 0.75}, {}) == pytest.approx([0.75, 0.25])           # the rest goes to the other
+    assert heights({}, {"height": 0.5}, {}) == pytest.approx([0.25, 0.5, 0.25])
+    assert heights({"height": 0.7}, {"overlap": 0.1}) == pytest.approx([0.7, 0.4])  # 0.7 + 0.4 - 0.1 overlap
+
+
+def test_layer_heights_that_dont_fill_the_screen_are_scaled(caplog):
+    assert heights({"height": 0.3}, {"height": 0.1}) == pytest.approx([0.75, 0.25])
+    assert "add up to 40% of the screen, not 100%" in caplog.text
+
+
+def test_layer_heights_that_leave_nothing_for_the_others(caplog):
+    # The layer without a height gets an equal share (1/3), then everything is scaled to fit
+    assert heights({"height": 0.6}, {"height": 0.6}, {}) == pytest.approx([0.6 / 1.53333, 0.6 / 1.53333,
+                                                                             0.33333 / 1.53333], rel=1e-4)
+    assert "leaving nothing for the 1 layer(s) without a \"height\"" in caplog.text

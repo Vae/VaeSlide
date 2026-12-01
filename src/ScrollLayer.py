@@ -21,17 +21,20 @@ class LayerConfig:
              tiles), or None for every asset. See AssetLibrary.py.
     types:   the tile types this layer may show (e.g. ("image", "video")),
              applied on top of the pools; None for every type.
+    height:  fraction of the screen height this layer's band takes (0..1],
+             or None to share what the other layers leave. See layer_heights().
     """
     speed: float
     overlap: float = 0.0
     pools: Optional[Tuple[str, ...]] = None
     types: Optional[Tuple[str, ...]] = None
+    height: Optional[float] = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "LayerConfig":
         """
         Build from a settings.json entry like
-        {"speed": 2.0, "overlap": 0.1, "pool": "back", "types": ["image", "video"]}.
+        {"speed": 2.0, "overlap": 0.1, "height": 0.25, "pool": "back", "types": ["image", "video"]}.
         "pool" is one name or a list of them.
         """
         pool = data.get("pool")
@@ -42,8 +45,14 @@ class LayerConfig:
         types = data.get("types")
         if types is not None and not (isinstance(types, list) and all(_is_name(t) for t in types)):
             raise ValueError(f"\"types\" must be a list of tile type names, got {types!r}")
+        height = data.get("height")
+        if height is not None:
+            if isinstance(height, bool) or not isinstance(height, (int, float)) or not 0 < height <= 1:
+                raise ValueError(f"\"height\" must be a fraction of the screen height above 0 and "
+                                 f"at most 1 (e.g. 0.25 for 25%), got {height!r}")
+            height = float(height)
         return cls(speed=float(data["speed"]), overlap=float(data.get("overlap", 0.0)),
-                   pools=pools,
+                   height=height, pools=pools,
                    types=tuple(t.strip() for t in types) if types is not None else None)
 
 
@@ -54,6 +63,43 @@ def _is_name(value: object) -> bool:
 def _unique(names: Iterable[str]) -> Tuple[str, ...]:
     """The names in order, each once."""
     return tuple(dict.fromkeys(names))
+
+
+def layer_heights(configs: List[LayerConfig]) -> List[float]:
+    """
+    Each layer's band height as a fraction of the screen height. The bands
+    stack so that each overlaps the one before it by its `overlap`, and
+    together they exactly fill the screen: the heights add up to 1 plus the
+    overlaps.
+
+    Layers with a "height" get it; the others share what's left equally.
+    When the heights can't fill the screen exactly (they add up to more or
+    less than it, or leave nothing for the layers without one), every layer
+    is scaled to fit, with a warning.
+    """
+    if not configs:
+        return []
+    total = 1.0 + sum(c.overlap for c in configs[1:])
+    given = [c.height for c in configs]
+    fixed = sum(h for h in given if h is not None)
+    shared = sum(1 for h in given if h is None)
+
+    if shared:
+        left = total - fixed
+        if left <= 1e-6:
+            logger.warning("Layer heights add up to %.0f%% of the screen, leaving nothing for the %d "
+                           "layer(s) without a \"height\"; giving those an equal share and scaling "
+                           "every layer to fit.", 100 * fixed, shared)
+            left = total / len(configs) * shared
+        heights = [h if h is not None else left / shared for h in given]
+    else:
+        heights = [h for h in given if h is not None]
+        if abs(fixed - total) > 1e-6:
+            logger.warning("Layer heights add up to %.0f%% of the screen, not %.0f%% (100%% plus the "
+                           "overlaps); scaling them to fill it.", 100 * fixed, 100 * total)
+
+    scale = total / sum(heights)
+    return [h * scale for h in heights]
 
 
 def parse_layer_configs(raw: Any) -> List[LayerConfig]:

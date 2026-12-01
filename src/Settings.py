@@ -104,7 +104,9 @@ class Settings(SettingsSection):
         # fraction of screen height covered over the previous layer. An optional
         # "pool" (a name or a list of names) shows only the assets.json sources with
         # those pools (plus mazes and pipes); without one, a layer shows every asset. An optional "types"
-        # list (e.g. ["image", "video"]) limits the layer to those tile types.
+        # list (e.g. ["image", "video"]) limits the layer to those tile types. An optional "height"
+        # is the fraction of the screen height the layer takes (0.75 = 75%); layers without
+        # one share the rest equally. Heights that don't fill the screen exactly are scaled to.
         "layers": [
             {"speed": 0.5, "overlap": 0.0},
             {"speed": 1.25, "overlap": 0.0},
