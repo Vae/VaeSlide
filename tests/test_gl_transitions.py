@@ -86,6 +86,31 @@ def test_wet_plate_shader_matches_the_fallback(gl, quad_type, progress):
     gpu.release()
 
 
+EFFECTS = {"mask": lambda: MaskTransition(shape="noise", softness=0.1, rng=random.Random(1)),
+           "wet plate": lambda: WetPlateTransition(rng=random.Random(5))}
+
+
+@pytest.mark.parametrize("progress", [0.0, 0.1, 0.3])
+@pytest.mark.parametrize("old_width", [W - 30, W + 30])
+@pytest.mark.parametrize("name", sorted(EFFECTS))
+def test_an_old_tile_of_another_width_matches_the_fallback(gl, quad_type, name, old_width, progress):
+    """A swap within the aspect tolerance: the old tile, fitted to the new one's place, the same on both paths."""
+    _, new = pair(quad_type)
+    old = quad_type(meta("old", old_width, H), float(TILE_X), H, None)
+    old.colors = [QColor(c) for c in ("red", "green", "blue", "yellow")]
+    gpu = Transitions.ActiveTransition(EFFECTS[name](), old, 0.0, 1.0)
+    cpu = Transitions.ActiveTransition(EFFECTS[name](), old, 0.0, 1.0)
+    gpu.effect.draw_fallback = lambda *a: pytest.fail("fell back to QPainter")
+    gpu.progress = cpu.progress = progress
+    gl_image = render_gl(lambda p: gpu.draw(p, new))
+    raster_image = render_raster(lambda p: cpu.draw(p, new))
+    assert mismatch(gl_image, raster_image) < 0.02
+    border = pixels(gl_image).copy()
+    border[TILE_Y:TILE_Y + H, TILE_X:TILE_X + W] = 0
+    assert border[..., :3].max() == 0  # nothing outside the new tile
+    gpu.effect.release()
+
+
 def test_shader_is_used_and_stays_inside_the_tile(gl, quad_type, monkeypatch):
     old, new = pair(quad_type)
     effect = MaskTransition(shape="noise", softness=0.1, rng=random.Random(1))

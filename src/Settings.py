@@ -87,10 +87,15 @@ class Settings(SettingsSection):
         "global speed": 1.0,  # multiplier applied to every layer's speed
         "tile gap": -1,       # px between tiles (0 = seamless, negative = overlap)
         "wheel speed step": 0.25,  # px/frame added or removed per mouse wheel notch
-        # [min, max] on-screen seconds before a tile swaps to a same-aspect asset.
+        # [min, max] on-screen seconds before a tile swaps to an asset of a similar aspect ratio.
         # Each tile picks a random time in this range (fractions allowed); max <= 0 disables
         "tile swap seconds": [8.0, 12.0],
         "tile swap edge margin": 100,  # px; tiles closer than this to a screen edge (or off it) aren't swapped
+        # How far a swapped-in asset's aspect ratio may differ from the old one's, as a fraction:
+        # 0.15 = up to 15% wider or narrower at the same height. 0 = exactly the same ratio
+        "tile swap aspect tolerance": 0.15,
+        # Seconds the neighbouring tiles take to move over when a swap makes a tile wider or narrower
+        "tile swap make room seconds": 1.5,
         # Seconds a layer takes to slow to a stop (or speed back up) when a tile holds its
         # scroll, e.g. a long video playing through ("tile video" section). 0 = instantly
         "scroll ease seconds": 0.75,

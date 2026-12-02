@@ -131,6 +131,16 @@ def test_alternatives_have_the_same_ratio_and_a_different_file():
     assert picker.alternatives(wide) == []
 
 
+def test_alternatives_within_a_tolerance():
+    square = meta("sq")
+    near = [meta("110", width=110), meta("90", width=90), meta("tall", width=100, height=112)]
+    far = [meta("120", width=120), meta("80", width=80)]
+    picker = picker_of(square, *near, *far)
+    assert picker.alternatives(square) == []  # exact by default
+    assert set(picker.alternatives(square, 0.15)) == set(near)
+    assert set(picker.alternatives(square, 0.25)) == set(near + far)
+
+
 # ----------------------------------------------------------------------
 # TileVideo limits (no QMediaPlayer needed: only class methods are used)
 # ----------------------------------------------------------------------

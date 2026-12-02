@@ -112,6 +112,26 @@ def test_only_draws_inside_the_tile(qapp, solid_type, name, progress):
 
 
 @pytest.mark.parametrize("name", sorted(TRANSITIONS))
+@pytest.mark.parametrize("old_width", [40, 60])
+def test_an_old_tile_of_another_width_is_fitted_to_the_new_one(qapp, solid_type, name, old_width):
+    """After a swap within the aspect tolerance: the old tile covers the new tile's place, and no more."""
+    old, new = pair(solid_type, 50, 100)
+    old = solid_type(meta("old", old_width, 100), 0.0, 100, None)
+    old.color = OLD_COLOR
+    new.x = 25.0
+    active = ActiveTransition(TRANSITIONS[name](), old, 0.0, 1.0)
+    image = QImage(100, 100, QImage.Format.Format_ARGB32)
+    image.fill(QColor("black"))
+    painter = QPainter(image)
+    active.draw(painter, new)
+    painter.end()
+    for x in (26, 50, 73):
+        assert color_at(image, x, 50) == OLD_COLOR, f"{name}: ({x}, 50) at the start"
+    for x in (0, 24, 75, 99):
+        assert color_at(image, x, 50) == QColor("black"), f"{name} drew at ({x}, 50)"
+
+
+@pytest.mark.parametrize("name", sorted(TRANSITIONS))
 def test_leaves_the_painter_as_it_found_it(qapp, solid_type, name):
     old, new = pair(solid_type)
     image = QImage(100, 100, QImage.Format.Format_ARGB32)

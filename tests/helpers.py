@@ -15,10 +15,12 @@ def meta(name: str, width: int = 100, height: int = 100, type: str = "fake", wei
                     resource_filename=name, json_filename="")
 
 
-def make_strip(metas, width=1000, height=100, gap=0, swap=(0.0, 0.0), margin=0.0, ease=0.0) -> HorizontalStrip:
-    """A strip laid out at width x height, with the given gap, swap and scroll easing settings."""
+def make_strip(metas, width=1000, height=100, gap=0, swap=(0.0, 0.0), margin=0.0, ease=0.0,
+               tolerance=0.0, room_seconds=1.0) -> HorizontalStrip:
+    """A strip laid out at width x height, with the given gap, swap, scroll easing and make-room settings."""
     strip = HorizontalStrip(TileContext(), StripConfig(gap_px=gap, swap_seconds=swap, swap_edge_margin=margin,
-                                                scroll_ease_seconds=ease))
+                                                scroll_ease_seconds=ease, swap_aspect_tolerance=tolerance,
+                                                make_room_seconds=room_seconds))
     strip.set_meta_tiles(metas)
     strip.resize(width, height)
     return strip

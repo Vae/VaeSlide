@@ -23,6 +23,8 @@ class StripConfig:
     swap_seconds: tuple[float, float]  # (min, max) on-screen seconds before a swap; max <= 0 disables
     swap_edge_margin: float            # px; tiles closer than this to a screen edge aren't swapped
     scroll_ease_seconds: float = 0.75  # seconds to ease between speeds when a tile slows or stops the strip
+    swap_aspect_tolerance: float = 0.0  # how far a swap's new aspect ratio may differ, as a fraction
+    make_room_seconds: float = 1.5     # seconds the neighbours take to move when a swap changes a tile's width
 
 
 @section_config
@@ -34,7 +36,35 @@ def strip_config() -> StripConfig:
         swap_seconds=settings.get_range("tile swap seconds"),
         swap_edge_margin=settings.get_number("tile swap edge margin"),
         scroll_ease_seconds=max(0.0, settings.get_number("scroll ease seconds")),
+        swap_aspect_tolerance=max(0.0, settings.get_number("tile swap aspect tolerance")),
+        make_room_seconds=max(0.0, settings.get_number("tile swap make room seconds")),
     )
+
+
+@dataclass(eq=False)
+class MakeRoom:
+    """
+    The tiles beside a swapped tile moving over, because its new asset is
+    wider or narrower than the old one. They move on the side tiles enter
+    from, so tiles that are leaving keep their places.
+    """
+    anchor: Optional[Tile]  # the swapped-in tile; None once it's culled and every tile is on `side`
+    side: int               # +1: the tiles right of the anchor move; -1: those left of it
+    distance: float         # px to move them in all, + = right
+    frames: float           # reference frames the move takes
+    done: float = 0.0       # frames so far
+    moved: float = 0.0      # px moved so far
+
+    def step(self, frames: float) -> float:
+        """Advance by `frames`; returns how far to move the tiles this time (eased in and out)."""
+        self.done = min(self.frames, self.done + frames)
+        target = self.distance * (Transitions.ease_in_out(self.done / self.frames) if self.frames > 0 else 1.0)
+        step, self.moved = target - self.moved, target
+        return step
+
+    @property
+    def finished(self) -> bool:
+        return self.done >= self.frames
 
 
 class HorizontalStrip:
@@ -57,8 +87,10 @@ class HorizontalStrip:
         self._ctx = ctx
         self._gap_px = config.gap_px
         self.picker = AssetPicker()
-        self.swapper = TileSwapper(self.picker, self._create_tile,
-                                   config.swap_seconds, config.swap_edge_margin)
+        self.swapper = TileSwapper(self.picker, self._create_tile, config.swap_seconds,
+                                   config.swap_edge_margin, config.swap_aspect_tolerance)
+        self._make_room_frames = config.make_room_seconds * REFERENCE_FPS
+        self.rooms: List[MakeRoom] = []  # neighbours moving to fit swapped tiles of a new width
         self._tiles: List[Tile] = []  # kept sorted by x
         self._width = 0
         self._height = 0
@@ -142,6 +174,7 @@ class HorizontalStrip:
         kept = []
         for tile in self._tiles:
             if tile is not self._keep and (tile.right <= left_limit or tile.x >= right_limit):
+                self._forget_anchor(tile, gone_left=tile.right <= left_limit)
                 Transitions.release(tile)
             else:
                 kept.append(tile)
@@ -174,6 +207,7 @@ class HorizontalStrip:
         # Pending replacements were requested at the old height; drop them.
         # Running transitions hold tiles at the old height too, so end them.
         self.swapper.cancel_all()
+        self.rooms = []  # the re-layout below closes every gap
         for tile in self._tiles:
             Transitions.finish(tile)
 
@@ -209,16 +243,68 @@ class HorizontalStrip:
         dx *= self._speed_factor
         for tile in self._tiles:
             tile.x -= dx
+        if not self.paused:
+            self._move_neighbours(frames)
         self.cull_and_fill()
         for tile in self._tiles:
             tile_now = self._tile_time(tile, now, real)
             tile.tick(tile_now, tile.right > 0 and tile.x < self._width)
             TileShaders.tick(tile, tile_now, 0.0 <= tile.x + tile.width / 2 <= self._width)
         if not self.paused:
-            self.swapper.update(self._tiles, self._width, now)
+            for old, new in self.swapper.update(self._tiles, self._width, now):
+                self._make_room(old, new)
         for tile in self._tiles:
             if tile.transition is not None and tile.transition.update(self._tile_time(tile, now, real)):
                 Transitions.finish(tile)
+
+    # ------------------------------------------------------------------
+    # Making room for a swapped tile of a different width
+    # ------------------------------------------------------------------
+    def _make_room(self, old: Tile, new: Tile) -> None:
+        """
+        `new` has just replaced `old` at old.x. If it's wider or narrower,
+        keep the edge on the side tiles leave from where it was, and start
+        moving the tiles on the side they enter from over to fit it. Until
+        they get there, the tiles overlap or leave a gap.
+        """
+        for room in self.rooms:
+            if room.anchor is old:
+                room.anchor = new  # a swapped tile swapped again
+        change = new.width - old.width
+        if change == 0:
+            return
+        if self._direction < 0:  # scrolling right: tiles enter from the left, so keep the right edge
+            new.x = old.right - new.width
+            room = MakeRoom(new, -1, -change, self._make_room_frames)
+        else:
+            room = MakeRoom(new, 1, change, self._make_room_frames)
+        self.rooms.append(room)
+        self._move_neighbours(0.0)  # moves them at once when make room seconds is 0
+
+    def _move_neighbours(self, frames: float) -> None:
+        for room in self.rooms:
+            step = room.step(frames)
+            for tile in self._beside(room):
+                tile.x += step
+        self.rooms = [room for room in self.rooms if not room.finished]
+
+    def _beside(self, room: MakeRoom) -> List[Tile]:
+        """The tiles a room moves: those on its side of its anchor."""
+        if room.anchor is None:
+            return self._tiles
+        index = next((i for i, t in enumerate(self._tiles) if t is room.anchor), None)
+        if index is None:
+            return []
+        return self._tiles[index + 1:] if room.side > 0 else self._tiles[:index]
+
+    def _forget_anchor(self, tile: Tile, gone_left: bool) -> None:
+        """`tile` is being culled: rooms it anchors now move every tile, or none if none are on their side."""
+        for room in self.rooms:
+            if room.anchor is tile:
+                room.anchor = None
+                if gone_left != (room.side > 0):
+                    room.done = room.frames  # nothing left on its side: finished
+        self.rooms = [room for room in self.rooms if not room.finished]
 
     # ------------------------------------------------------------------
     # Pausing
@@ -346,4 +432,5 @@ class HorizontalStrip:
         self._tiles = []
         self._holders = []
         self._speed_factor = 1.0
+        self.rooms = []
         self.swapper.cancel_all()

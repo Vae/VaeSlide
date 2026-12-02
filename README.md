@@ -31,7 +31,8 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
 - The tile system is extensible: a new kind of tile is a `Tile` subclass plus a scanner
 
 ### Swaps and transitions
-- After a random time on screen, a tile swaps in place for another asset of the same aspect ratio, so its neighbours don't move
+- After a random time on screen, a tile swaps in place for another asset of a similar aspect ratio (within `"tile swap aspect tolerance"`, 15% by default; 0 means exactly the same ratio).
+- When the new asset is wider or narrower, the tiles on the side new tiles come in from slide over to make room, over `"tile swap make room seconds"`; until they get there, the tiles briefly overlap or leave a gap
 - A swap waits until the new asset has loaded, so a slot never flashes blank
 - Transitions: **fade**, **star swipe**, **zoom** (dolly-through), **spin** (perspective card flip), **mask** (luma wipes shaped as noise, linear, radial, clock or blinds, with a soft edge), **blocks** (falling four-cell pieces stack up into the new picture), and **wet plate** (the old tile is coated black, then the new one develops out of it as a silvery collodion positive with dark ragged margins and comets, and its colour then spreads back the same way)
 - On OpenGL the mask and wet plate transitions run as GPU shaders; elsewhere they use equivalent QPainter versions
@@ -51,7 +52,7 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
 ### Other
 - Left-click a tile to log what it is (a file path, or a maze's algorithm and state) and zoom it to fill its screen, keeping its shape. The layers behind ease to a stop, blur and darken, and every other video, maze and pipes tile pauses. After a few seconds (a long video stays until it has played through once), or another left click, it zooms back and everything carries on (`"tile focus"` in settings.json)
 - Middle-click a tile to move its file into an archive folder
-- Right-click a tile to swap it right away, through a transition, to another asset of the same shape
+- Right-click a tile to swap it right away, through a transition, to another asset of a similar shape
 - Optional frame stats (fps and paint time) in the log
 - A pytest suite covering layout, selection, swapping, transitions and shaders, with pixel-by-pixel comparisons of the GPU output against the QPainter versions
 

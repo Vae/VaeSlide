@@ -6,6 +6,7 @@ MetaTiles themselves are shared between strips and never modified; the
 picker keeps its own current weight for each one.
 """
 
+import bisect
 import math
 import random
 from typing import Dict, Iterable, List, Optional, Tuple
@@ -28,6 +29,12 @@ def aspect_key(meta_tile: MetaTile) -> Optional[AspectKey]:
     return w // g, h // g
 
 
+def log_aspect(meta_tile: MetaTile) -> Optional[float]:
+    """log(width / height), or None for an invalid size. Equal ratios give exactly equal values."""
+    key = aspect_key(meta_tile)
+    return None if key is None else math.log(key[0] / key[1])
+
+
 class AssetPicker:
     """
     Weighted random choice of assets, where every pick halves the picked
@@ -41,18 +48,18 @@ class AssetPicker:
     def __init__(self, assets: Iterable[MetaTile] = ()):
         self._assets: List[MetaTile] = []
         self._weights: Dict[MetaTile, float] = {}
-        self._by_aspect: Dict[AspectKey, List[MetaTile]] = {}
+        # Every asset with a valid size, sorted by log aspect ratio, for alternatives()
+        self._by_aspect: List[Tuple[float, MetaTile]] = []
+        self._aspects: List[float] = []
         self.set_assets(assets)
 
     def set_assets(self, assets: Iterable[MetaTile]) -> None:
         """Replace the pool; every asset starts at its MetaTile.weight."""
         self._assets = list(assets)
         self._weights = {mt: float(mt.weight) for mt in self._assets}
-        self._by_aspect = {}
-        for mt in self._assets:
-            key = aspect_key(mt)
-            if key is not None:
-                self._by_aspect.setdefault(key, []).append(mt)
+        aspects = ((log_aspect(mt), mt) for mt in self._assets)
+        self._by_aspect = sorted(((a, mt) for a, mt in aspects if a is not None), key=lambda pair: pair[0])
+        self._aspects = [a for a, _ in self._by_aspect]
 
     def __bool__(self) -> bool:
         return bool(self._assets)
@@ -66,13 +73,20 @@ class AssetPicker:
         if meta_tile in self._weights:
             self._weights[meta_tile] = 0.0
 
-    def alternatives(self, meta_tile: MetaTile) -> List[MetaTile]:
-        """Other assets with exactly the same aspect ratio (a different file), for in-place swaps."""
-        key = aspect_key(meta_tile)
-        if key is None:
+    def alternatives(self, meta_tile: MetaTile, tolerance: float = 0.0) -> List[MetaTile]:
+        """
+        Other assets (a different file) for an in-place swap: those whose
+        aspect ratio is within `tolerance` of this one's, as a fraction (0.1:
+        up to 10% wider or narrower at the same height). 0 = exactly the same.
+        """
+        aspect = log_aspect(meta_tile)
+        if aspect is None:
             return []
+        reach = math.log1p(max(0.0, tolerance)) + 1e-9
+        lo = bisect.bisect_left(self._aspects, aspect - reach)
+        hi = bisect.bisect_right(self._aspects, aspect + reach)
         return [
-            mt for mt in self._by_aspect.get(key, [])
+            mt for _, mt in self._by_aspect[lo:hi]
             if mt is not meta_tile and mt.resource_filename != meta_tile.resource_filename
         ]
 

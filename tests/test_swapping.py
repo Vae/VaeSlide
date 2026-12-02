@@ -1,5 +1,6 @@
 """Tile swapping, driven by a fake clock so no test has to wait."""
 
+import itertools
 import random
 import types
 
@@ -248,3 +249,67 @@ def test_swap_now_waits_while_paused(tile_type, clock):
     strip.resume()
     frame(strip, clock)
     assert by_x(strip)[400] is not old
+
+
+# ----------------------------------------------------------------------
+# Swapping to a wider or narrower asset
+# ----------------------------------------------------------------------
+def contiguous(tiles):
+    tiles = sorted(tiles, key=lambda t: t.x)
+    return all(b.x == pytest.approx(a.right) for a, b in itertools.pairwise(tiles))
+
+
+def resize_swap(tile_type, clock, direction=1.0, room_seconds=1.0):
+    """A strip of 100 px squares and 150 px wide tiles, and the tile at x = 400 swapped for the other kind."""
+    tile_type("fake")
+    random.seed(3)
+    strip = make_strip([meta("square"), meta("wide", width=150)], swap=(100.0, 100.0),
+                       tolerance=0.6, room_seconds=room_seconds)
+    frame(strip, clock, 0.0)
+    if direction < 0:
+        strip.scroll(-1e-9)  # scrolling right from now on
+    old = min(strip.tiles, key=lambda t: abs(t.x - 400))
+    left = [t for t in strip.tiles if t.x < old.x]
+    right = [t for t in strip.tiles if t.x > old.x]
+    start = {id(t): t.x for t in strip.tiles}
+    assert strip.swap_now(old)
+    frame(strip, clock)
+    new = next(t for t in strip.tiles if t.transition is not None and t.transition.old is old)
+    return strip, old, new, left, right, start
+
+
+def test_a_different_width_moves_the_tiles_coming_in(tile_type, clock):
+    strip, old, new, left, right, start = resize_swap(tile_type, clock)
+    change = new.width - old.width
+    assert abs(change) == 50
+    assert new.x == pytest.approx(old.x) and len(strip.rooms) == 1  # scrolling left: keeps its left edge
+    strip.scroll(0.0, frames=30)  # half of make room seconds: half way, eased
+    assert right[0].x == pytest.approx(start[id(right[0])] + change / 2)
+    strip.scroll(0.0, frames=30)
+    assert strip.rooms == []
+    assert all(t.x == pytest.approx(start[id(t)] + change) for t in right if t in strip.tiles)
+    assert all(t.x == pytest.approx(start[id(t)]) for t in left)  # the leaving side doesn't move
+    assert contiguous(strip.tiles)
+
+
+def test_scrolling_right_moves_the_tiles_on_the_left(tile_type, clock):
+    strip, old, new, left, right, start = resize_swap(tile_type, clock, direction=-1.0)
+    change = new.width - old.width
+    assert new.right == pytest.approx(old.right)
+    strip.scroll(0.0, frames=60)
+    assert all(t.x == pytest.approx(start[id(t)] - change) for t in left if t in strip.tiles)
+    assert all(t.x == pytest.approx(start[id(t)]) for t in right)
+    assert contiguous(strip.tiles)
+
+
+def test_make_room_seconds_of_zero_moves_them_at_once(tile_type, clock):
+    strip, *_ = resize_swap(tile_type, clock, room_seconds=0.0)
+    assert strip.rooms == [] and contiguous(strip.tiles)
+
+
+def test_the_room_carries_on_after_the_swapped_tile_leaves(tile_type, clock):
+    strip, _, new, *_ = resize_swap(tile_type, clock)
+    strip.scroll(new.right + 1.0, frames=1)  # the swapped tile scrolls off and is culled
+    assert new not in strip.tiles and len(strip.rooms) == 1 and strip.rooms[0].anchor is None
+    strip.scroll(0.0, frames=60)
+    assert strip.rooms == [] and contiguous(strip.tiles)

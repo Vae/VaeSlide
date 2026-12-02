@@ -62,7 +62,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 | `ScrollLayer.py` | One parallax band: a `LayerConfig(speed, overlap, pools, types, height)`, a y offset and a strip. `layer_heights()` turns the configs into each band's fraction of the screen, which `ScrollWidgetMixin._layout_layers()` stacks. |
 | `HorizontalStrip.py` | Placement only: `_tiles` sorted by x, cull and fill in both directions, tile ticks, and scaling its scroll by the tiles that hold it (`Tile.scroll_factor`, eased by `"scroll ease seconds"`). It delegates choosing to its `picker` and swapping to its `swapper`. |
 | `AssetPicker.py` | Weighted random choice per strip; each pick halves that asset's weight. Tile classes can veto (`can_select`) or scale (`selection_weight_multiplier`) candidates; video uses both for its caps. `alternatives()` lists other assets with the same reduced aspect ratio, for swaps. |
-| `TileSwapper.py` | When an on-screen tile swaps in place for an `alternatives()` asset. |
+| `TileSwapper.py` | When an on-screen tile swaps in place for an `alternatives()` asset (aspect ratio within `"tile swap aspect tolerance"`). `update()` returns the finished swaps; the strip then moves the neighbours on the incoming side over (`MakeRoom` in `HorizontalStrip.py`) when the width changed. |
 | `Transitions.py` | Core of how a swapped tile changes: the `Transition` and `ShaderTransition` base classes, the shared `"tile transition"` settings, picking a transition per swap, and the running `ActiveTransition` (`begin`/`finish`/`release`). |
 | `TransitionTypes.py` | The `TRANSITIONS` registry. `Transitions.transition_types()` imports it inside the function, because every transition module imports `Transitions` for its base class; keep it that way to avoid an import cycle. |
 | `TransitionFade.py`, `TransitionStarSwipe.py`, `TransitionZoom.py`, `TransitionSpin.py`, `TransitionMask.py`, `TransitionBlocks.py`, `TransitionWetPlate.py` | One transition each, with its own settings accessor where it has keys (`star_config()`, `mask_config()`, `blocks_config()`, `wet_plate_config()`). `TransitionMask.py` also holds the `MASKS` shapes and the `value_noise` and `equalize` helpers. `TransitionWetPlate.py`'s phase constants are repeated in `wet_plate.glsl`; `test_gl_transitions.py` catches them drifting apart. |
@@ -101,6 +101,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 - `HorizontalStrip.pause(keep)` stops the strip's clock, so everything a tile drives from `now` (tick, shaders, transitions, swap timers) freezes with no extra code. Playback that runs on its own, like a video's `QMediaPlayer`, pauses in `Tile.set_paused()`. The kept tile runs on and carries the difference afterwards as `Tile.clock_lead`, so its clock never jumps back.
 
 ### Discarding tiles
+- Wherever the strip culls a tile, also call `_forget_anchor` for it, so a `MakeRoom` anchored on it carries on.
 - Wherever the strip discards a tile, call `Transitions.release(tile)`, not `tile.removed()`. It also releases an old tile held by a transition, and the tile's shaders.
 - `TileVideo` owns a `QMediaPlayer`, which leaks unless `removed()` runs.
 
@@ -111,6 +112,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 ### Drawing, transitions and shaders
 - Draw tiles with `tile.paint()`, which applies the tile's shaders, not `tile.draw()`. Inside transitions too.
 - `Tile.content_key()` must change whenever `draw()`'s pixels change. None means redraw every frame. Shader passes skip the tile redraw while the key is unchanged.
+- A swap can change the tile's width. `ActiveTransition.draw` then hands the effect a `CoverView` of the old tile, which has the new tile's rectangle and paints the old one scaled to cover it, cropped. Effects therefore always see two tiles of the same size.
 - In a transition's `draw`: use `save()`/`restore()`, clip with `IntersectClip` (never replace the clip), and stay inside `tile_rect(new)`. `tests/test_transitions.py` checks every registered transition for this automatically.
 - A shader file defines `vec4 shade(vec2 uv)`, returning a premultiplied colour. It goes after its folder's `inputs.glsl`.
   - Sample tile textures with `tile_uv(uv)`, because GL renders them upside down.

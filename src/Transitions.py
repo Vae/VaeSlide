@@ -20,9 +20,9 @@ under "tile transition" -> "type".
 import logging
 import random
 from dataclasses import dataclass
-from typing import ClassVar, Dict, List, Optional, Tuple, Type
+from typing import ClassVar, Dict, List, Optional, Tuple, Type, cast
 
-from PySide6.QtCore import QRectF
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QPainter
 
 from src import GLContext, GLDrawing, GLShaders, TileShaders
@@ -244,8 +244,50 @@ class ActiveTransition:
         return self.progress >= 1.0
 
     def draw(self, painter: QPainter, new: Tile) -> None:
-        self.old.x = new.x  # the old tile rides along with the slot as it scrolls
-        self.effect.draw(painter, self.old, new, self.progress)
+        # The old tile rides along with the slot as it scrolls, centred on it
+        self.old.x = new.x + (new.width - self.old.width) / 2
+        old = self.old if self.old.width == new.width else cast(Tile, CoverView(self.old, new))
+        self.effect.draw(painter, old, new, self.progress)
+
+
+class CoverView:
+    """
+    An old tile of a different width than the new one (a swap within the
+    aspect tolerance), seen by a transition as if it had the new tile's
+    size: it paints scaled up to cover the new tile's rectangle, centred, and
+    cropped to it. Everything else is the old tile's.
+    """
+
+    def __init__(self, tile: Tile, new: Tile):
+        self._tile = tile
+        self._new = new
+
+    def __getattr__(self, name: str):
+        return getattr(self._tile, name)
+
+    @property
+    def x(self) -> float:
+        return self._new.x
+
+    @property
+    def width(self) -> int:
+        return self._new.width
+
+    @property
+    def right(self) -> float:
+        return self._new.right
+
+    def paint(self, painter: QPainter) -> None:
+        tile, rect = self._tile, tile_rect(self._new)
+        scale = max(1.0, rect.width() / max(1, tile.width))
+        centre = rect.center()
+        painter.save()
+        painter.setClipRect(rect, Qt.ClipOperation.IntersectClip)
+        painter.translate(centre)
+        painter.scale(scale, scale)
+        painter.translate(-centre)
+        tile.paint(painter)
+        painter.restore()
 
 
 def begin(new: Tile, old: Tile, now: float) -> None:
