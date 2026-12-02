@@ -351,6 +351,33 @@ def test_unreadable_image_is_skipped(tmp_path, media_cache):
     assert list(scan_images(tmp_path, media_cache)) == ["ok.png"]
 
 
+# ----------------------------------------------------------------------
+# Video scanner
+# ----------------------------------------------------------------------
+def make_gif(path, size):
+    """An animated GIF, the one video format Pillow can write."""
+    frames = [Image.new("RGB", size, colour) for colour in ("red", "blue")]
+    frames[0].save(path, save_all=True, append_images=frames[1:], duration=100, loop=0)
+
+
+def scan_videos(folder, media_cache):
+    return {m.resource_filename.rsplit("/", 1)[1]: m for m in TileVideoScanner().scan(media_cache, posix(folder))}
+
+
+def test_video_scan_reads_sizes_and_caches_them(qapp, tmp_path, media_cache):
+    make_gif(tmp_path / "a.gif", (160, 90))
+    found = scan_videos(tmp_path, media_cache)
+    assert (found["a.gif"].width, found["a.gif"].height) == (160, 90)
+    assert media_cache.get_dimensions(str(tmp_path / "a.gif")) == (160, 90)
+
+
+def test_unreadable_video_is_skipped(qapp, tmp_path, media_cache):
+    (tmp_path / "broken.mp4").write_bytes(b"not a video")
+    (tmp_path / "empty.webm").write_bytes(b"")
+    make_gif(tmp_path / "ok.gif", (40, 30))
+    assert list(scan_videos(tmp_path, media_cache)) == ["ok.gif"]
+
+
 @pytest.mark.parametrize("scanner", [TileImageScanner, TileVideoScanner])
 def test_missing_folder_returns_empty_list(tmp_path, media_cache, scanner):
     assert scanner().scan(media_cache, posix(tmp_path / "missing")) == []

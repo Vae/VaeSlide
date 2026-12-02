@@ -4,12 +4,10 @@ from dataclasses import dataclass
 from typing import Optional
 
 from PySide6 import QtCore
-from PySide6.QtCore import QUrl
-from PySide6.QtMultimedia import QMediaPlayer, QVideoSink
+from PySide6.QtCore import QEventLoop, QTimer, QUrl
+from PySide6.QtMultimedia import QMediaMetaData, QMediaPlayer, QVideoSink
 
 from PySide6.QtGui import QPainter, QImage
-
-from moviepy import VideoFileClip
 
 from src.AssetScanner import AssetScanner, describe_depth, list_media_files
 from src.MediaCache import MediaCache
@@ -19,6 +17,8 @@ from src.Tile import Tile, TileContext, MetaTile
 # .gif is played through QMediaPlayer like the others
 VIDEO_EXTENSIONS = {".mp4", ".webm", ".ogv", ".mkv", ".mov", ".avi", ".gif"}
 SETTINGS_SECTION = "tile video"  # this module's section in settings.json
+# How long the scanner waits for a video's metadata (a slow network drive, say)
+PROBE_TIMEOUT_MS = 5000
 
 logger = logging.getLogger(__name__)
 
@@ -50,21 +50,61 @@ def video_config() -> VideoConfig:
     )
 
 
-def get_video_dim(file_path: str, media_cache: Optional[MediaCache] = None):
+def read_video_size(file_path: str) -> tuple[int, int]:
+    """
+    The size a video plays at, from its metadata, read with a QMediaPlayer.
+
+    The player's FFmpeg backend only opens the file and reads its headers, which
+    takes a few milliseconds; no frame is decoded. Rotated videos (phone videos,
+    usually) are stored on their side and played upright, so a quarter turn
+    swaps width and height. Needs a QCoreApplication; it runs a local event loop
+    until the player has loaded the file. Raises ValueError for a file without a
+    readable video stream.
+    """
+    player = QMediaPlayer()
+    loop = QEventLoop()
+    timeout = QTimer()
+    timeout.setSingleShot(True)
+    timeout.timeout.connect(loop.quit)
+    finished = (QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.InvalidMedia)
+    player.mediaStatusChanged.connect(lambda status: loop.quit() if status in finished else None)
+    player.errorOccurred.connect(loop.quit)
+
+    player.setSource(QUrl.fromLocalFile(file_path))
+    if player.mediaStatus() not in finished and player.error() == QMediaPlayer.Error.NoError:
+        timeout.start(PROBE_TIMEOUT_MS)
+        loop.exec()
+        timeout.stop()
+
+    if player.error() != QMediaPlayer.Error.NoError:
+        raise ValueError(player.errorString() or player.error().name)
+    if player.mediaStatus() != QMediaPlayer.MediaStatus.LoadedMedia:
+        raise ValueError(f"not loaded after {PROBE_TIMEOUT_MS} ms")
+    metadata = player.metaData()
+    size = metadata.value(QMediaMetaData.Key.Resolution)
+    if not player.hasVideo() or not isinstance(size, QtCore.QSize) or size.isEmpty():
+        raise ValueError("no video stream")
+    # PySide6 can't convert the QtVideo.Rotation value itself, but its name comes through
+    if metadata.stringValue(QMediaMetaData.Key.Orientation) in ("Clockwise90", "Clockwise270"):
+        return size.height(), size.width()
+    return size.width(), size.height()
+
+
+def get_video_dim(file_path: str, media_cache: Optional[MediaCache] = None) -> tuple[int, int]:
+    """Video dimensions from the media cache, or by reading the file's metadata."""
     if media_cache:
         cached = media_cache.get_dimensions(file_path)
         if cached:
             return cached
 
-    with VideoFileClip(file_path) as clip:
-        width, height = clip.size
+    width, height = read_video_size(file_path)
     if media_cache:
         media_cache.add_dimensions(file_path, width, height)
     return width, height
 
 
 class TileVideoScanner(AssetScanner):
-    """Builds video MetaTiles from a folder; dimensions come from moviepy (cached)."""
+    """Builds video MetaTiles from a folder; dimensions come from the files' metadata (cached)."""
 
     def scan(self, media_cache: MediaCache, path: Optional[str], depth: Optional[int] = 0) -> list[MetaTile]:
         if not path or not os.path.isdir(path):
@@ -75,7 +115,7 @@ class TileVideoScanner(AssetScanner):
         for full_path in list_media_files(path, VIDEO_EXTENSIONS, depth):
             try:
                 width, height = get_video_dim(full_path, media_cache)
-            except Exception as exc:  # moviepy raises a variety of errors for unreadable files
+            except ValueError as exc:
                 logger.warning("Skipping %s: could not read its size (%s)", full_path, exc)
                 continue
             meta_tiles.append(MetaTile(weight=10000.0, type=TileVideo.TYPE, json_filename="",
