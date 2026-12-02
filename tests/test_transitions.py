@@ -17,7 +17,7 @@ from src.Transitions import ActiveTransition, Transition, ease_in_out, new_trans
 from src.TransitionSpin import SpinTransition
 from src.TransitionStarSwipe import StarSwipeTransition, star_config
 from src.TransitionTypes import TRANSITIONS
-from src.TransitionWetPlate import WetPlateTransition, flaw_field, plate_layer, pour_field, wet_plate_config
+from src.TransitionWetPlate import FIX_START, WetPlateTransition, fix_field, flaw_field, plate_layer, pour_field, wet_plate_config
 from src.TransitionZoom import ZoomTransition
 from helpers import make_strip, meta
 
@@ -467,6 +467,15 @@ def test_wet_plate_phases():
 
     wet = plate_layer(np.tile(np.array([0, 0, 0, 1], np.float32), (1, 11, 1)), pour, flaws, 0.45)[0]
     assert wet[:, 0].max() > 0.2  # a silvery edge even over black
+
+
+def test_wet_plate_colour_spreads_like_the_development():
+    pour = np.linspace(0.0, 1.0, 11, dtype=np.float32)
+    assert fix_field(pour, FIX_START).max() == 0.0  # not started
+    spreading = fix_field(pour, 0.8)
+    assert spreading[0] > 0.9 and spreading[-1] == 0.0  # from where the liquid came first
+    assert np.all(np.diff(spreading) <= 0.0)
+    assert fix_field(pour, 1.0).min() == 1.0  # every pixel in colour at the end
 
 
 def test_wet_plate_runs_for_its_own_seconds(use_settings):

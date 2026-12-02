@@ -4,7 +4,8 @@ tile is coated over by the black plate as collodion flows across it, then
 developer washes over the plate from the same corner, with a silvery wet
 edge, and the new tile rises out of the black as a cream-and-silver
 positive with dark, ragged margins, flow streaks and comets. Finally the
-plate is "fixed" and the colour comes back.
+plate is "fixed": the colour comes back in a third wave from the same
+corner, following the same wavering edge.
 
 Per swap, two fields are made with numpy at up to MAX_FIELD_SIZE px:
 `pour` (when the liquid reaches each pixel, 0..1) and `flaws` (how much
@@ -35,7 +36,8 @@ DEV_START = 0.22   # the developer starts to flow...
 DEV_END = 0.7      # ...and every pixel is fully developed by here
 DEV_SOFT = 0.5     # how long a pixel takes to develop after the developer reaches it, in pour units
 SHEEN = 0.06       # width of the wet, silvery edge of the developer, in pour units
-FIX_START = 0.78   # then the colour comes back, until the end
+FIX_START = 0.65   # then the colour comes back, reaching the last pixel at the end...
+FIX_SOFT = 0.8     # ...each pixel taking this long after the wave reaches it, in pour units
 
 PLATE = np.array([0.06, 0.05, 0.045], dtype=np.float32)  # the bare black plate
 CREAM = np.array([0.88, 0.84, 0.74], dtype=np.float32)   # the developed highlights
@@ -125,9 +127,10 @@ def flaw_field(w: int, h: int, origin: Tuple[float, float], rng: random.Random) 
 # ----------------------------------------------------------------------
 # The formula
 # ----------------------------------------------------------------------
-def fix_amount(progress: float) -> float:
-    """How far the colour has come back: the new tile's opacity over the plate."""
-    return float(smoothstep(FIX_START, 1.0, progress))
+def fix_field(pour: np.ndarray, progress: float) -> np.ndarray:
+    """How far the colour has come back at each pixel, 0..1: the new tile's opacity over the plate."""
+    f = (progress - FIX_START) / (1.0 - FIX_START)
+    return smoothstep(0.0, 1.0, (f * (1.0 + FIX_SOFT) - pour) / FIX_SOFT).astype(np.float32)
 
 
 def plate_layer(new: np.ndarray, pour: np.ndarray, flaws: np.ndarray, progress: float) -> np.ndarray:
@@ -141,7 +144,7 @@ def plate_layer(new: np.ndarray, pour: np.ndarray, flaws: np.ndarray, progress: 
     d = (progress - DEV_START) / (DEV_END - DEV_START)
     x = d * (1.0 + DEV_SOFT) - pour
     dev = np.clip(x / DEV_SOFT, 0.0, 1.0)[..., None]
-    sheen = (np.exp(-(x / SHEEN) ** 2) * min(1.0, max(0.0, d * 20.0)) * (1.0 - fix_amount(progress)))[..., None]
+    sheen = (np.exp(-(x / SHEEN) ** 2) * min(1.0, max(0.0, d * 20.0)) * (1.0 - fix_field(pour, progress)))[..., None]
 
     alpha = new[..., 3:4]
     rgb = np.divide(new[..., :3], alpha, out=np.zeros_like(new[..., :3]), where=alpha > 0)
@@ -217,22 +220,24 @@ class WetPlateTransition(ShaderTransition):
     # --- QPainter ---
     def draw_fallback(self, painter: QPainter, old: Tile, new: Tile, progress: float) -> None:
         w, h = int(new.width), int(new.height)
-        fix = fix_amount(progress)
-        if fix < 1.0:
-            old.paint(painter)
-        if progress > 0.0 and fix < 1.0 and w > 0 and h > 0:
-            pour, flaws = self.fields_for(w, h)
-            fh, fw = pour.shape
-            layer = plate_layer(_render_small(new, fw, fh), pour, flaws, progress)
-            painter.save()
-            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            painter.drawImage(tile_rect(new), _to_image(layer))
-            painter.restore()
-        if fix > 0.0:
-            painter.save()
-            painter.setOpacity(painter.opacity() * fix)
+        if progress >= 1.0 or w <= 0 or h <= 0:
             new.paint(painter)
-            painter.restore()
+            return
+        fixing = progress > FIX_START
+        # Before the fix: the plate over the old tile. During it the plate covers
+        # the old tile completely, so: the new tile, under the plate faded per pixel.
+        (new if fixing else old).paint(painter)
+        if progress <= 0.0:
+            return
+        pour, flaws = self.fields_for(w, h)
+        fh, fw = pour.shape
+        layer = plate_layer(_render_small(new, fw, fh), pour, flaws, progress)
+        if fixing:
+            layer *= (1.0 - fix_field(pour, progress))[..., None]
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.drawImage(tile_rect(new), _to_image(layer))
+        painter.restore()
 
 
 def _render_small(tile: Tile, w: int, h: int) -> np.ndarray:
