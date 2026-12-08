@@ -11,6 +11,8 @@ from PySide6.QtGui import QColor, QImage, QPainter
 import src.HorizontalStrip as strip_module
 from src import Transitions
 from src.TransitionBlocks import BlocksTransition, blocks_config, plan_stack
+from src.TransitionChannelChange import (LOCK_START, LOSE_END, ChannelChangeTransition, channel_change_config,
+                                         crt_frame, disturbance, roll)
 from src.TransitionFade import FadeTransition
 from src.TransitionMask import MASKS, MaskTransition, equalize, mask_config, mask_noise
 from src.Transitions import ActiveTransition, Transition, ease_in_out, new_transition, transition_config
@@ -67,7 +69,8 @@ def color_at(image: QImage, x: int, y: int) -> QColor:
 # Settings and selection
 # ----------------------------------------------------------------------
 def test_registry():
-    assert set(TRANSITIONS) == {"fade", "star swipe", "zoom", "spin", "mask", "blocks", "wet plate"}
+    assert set(TRANSITIONS) == {"fade", "star swipe", "zoom", "spin", "mask", "blocks", "wet plate",
+                                "channel change"}
     for name, cls in TRANSITIONS.items():
         assert cls.NAME == name and issubclass(cls, Transition)
 
@@ -76,13 +79,15 @@ def test_config_validation(use_settings):
     use_settings({"tile transition": {"type": "wobble", "seconds": -2, "star points": 50,
                                       "mask shape": "hexagons", "mask softness": 3,
                                       "blocks rows": 1, "blocks seconds": -1,
-                                      "wet plate seconds": -3, "wet plate flaws": 2}})
+                                      "wet plate seconds": -3, "wet plate flaws": 2,
+                                      "channel change seconds": -1}})
     cfg = transition_config()
     assert (cfg.type, cfg.seconds) == ("random", 0.0)
     assert star_config().points == 12
     assert (mask_config().shape, mask_config().softness) == ("random", 1.0)
     assert (blocks_config().rows, blocks_config().seconds) == (2, 0.0)
     assert (wet_plate_config().seconds, wet_plate_config().flaws) == (0.0, 1.0)
+    assert channel_change_config().seconds == 0.0
 
 
 # ----------------------------------------------------------------------
@@ -514,3 +519,57 @@ def test_wet_plate_fields_are_capped_and_follow_the_size(qapp):
 def test_wet_plate_without_flaws(qapp):
     effect = WetPlateTransition(flaws=0.0, rng=random.Random(1))
     assert effect.fields_for(50, 40)[1].max() == 0.0
+
+
+# ----------------------------------------------------------------------
+# Channel change
+# ----------------------------------------------------------------------
+def test_channel_change_disturbance_and_roll_are_clean_at_both_ends():
+    assert disturbance(0.0) == disturbance(1.0) == 0.0 and roll(0.0) == roll(1.0) == 0.0
+    assert all(disturbance(p) == 1.0 for p in (LOSE_END, 0.5, LOCK_START))
+    early = [disturbance(p / 20) for p in range(0, 8)]
+    late = [disturbance(LOCK_START + (1 - LOCK_START) * p / 10) for p in range(11)]
+    assert early == sorted(early) and late == sorted(late, reverse=True)
+
+
+def test_channel_change_frame_is_the_plain_picture_when_undisturbed():
+    picture = np.random.default_rng(0).random((30, 40, 4), dtype=np.float32)
+    picture[..., :3] *= picture[..., 3:4]  # premultiplied
+    noise = np.random.default_rng(1).random((256, 256), dtype=np.float32)
+    assert np.allclose(crt_frame(picture, noise, 0.0, 15), picture, atol=1e-5)
+    assert np.allclose(crt_frame(picture, noise, 1.0, 15), picture, atol=1e-5)
+
+
+def test_channel_change_phases(qapp, solid_type):
+    """Old picture, torn; then snow; then the new picture rolling in; then the new picture."""
+    old, new = pair(solid_type, 160, 90)
+    effect = ChannelChangeTransition(rng=random.Random(4))
+
+    def counts(progress):
+        image = render(effect, old, new, progress, (160, 90))
+        colours = [color_at(image, x, y) for x in range(2, 160, 7) for y in range(1, 90, 3)]
+        reds = sum(c.red() > 120 and c.blue() < 60 for c in colours)
+        blues = sum(c.blue() > 120 and c.red() < 60 for c in colours)
+        greys = sum(abs(c.red() - c.blue()) < 8 and abs(c.red() - c.green()) < 8 for c in colours)
+        return reds / len(colours), blues / len(colours), greys / len(colours)
+
+    assert counts(0.1)[0] > 0.8                     # still the old picture, mostly
+    assert counts(0.5)[2] == 1.0                    # nothing but snow
+    snow = render(effect, old, new, 0.5, (160, 90))
+    assert len({color_at(snow, x, 40).red() for x in range(160)}) > 10  # and it is noisy
+    reds, blues, _ = counts(0.85)
+    assert reds == 0.0 and blues > 0.6             # the new picture, still settling
+
+
+def test_channel_change_snow_moves(qapp, solid_type):
+    old, new = pair(solid_type, 160, 90)
+    effect = ChannelChangeTransition(rng=random.Random(4))
+    a, b = render(effect, old, new, 0.45, (160, 90)), render(effect, old, new, 0.5, (160, 90))
+    assert a != b
+
+
+def test_channel_change_runs_for_its_own_seconds(use_settings):
+    use_settings({"tile transition": {"seconds": 1.0, "channel change seconds": 2.5}})
+    assert ChannelChangeTransition().duration(1.0) == 2.5
+    use_settings({"tile transition": {"seconds": 1.0, "channel change seconds": 0}})
+    assert ChannelChangeTransition().duration(1.0) == 1.0

@@ -15,6 +15,7 @@ from PySide6.QtGui import QColor, QImage
 
 import helpers
 from src import GLContext, Transitions
+from src.TransitionChannelChange import ChannelChangeTransition
 from src.TransitionMask import MaskTransition
 from src.Transitions import ShaderTransition
 from src.TransitionWetPlate import WetPlateTransition
@@ -86,8 +87,19 @@ def test_wet_plate_shader_matches_the_fallback(gl, quad_type, progress):
     gpu.release()
 
 
+@pytest.mark.parametrize("progress", [0.0, 0.1, 0.25, 0.4, 0.5, 0.6, 0.62, 0.75, 0.9, 1.0])
+def test_channel_change_shader_matches_the_fallback(gl, quad_type, progress):
+    old, new = pair(quad_type)
+    gpu, cpu = ChannelChangeTransition(rng=random.Random(7)), ChannelChangeTransition(rng=random.Random(7))
+    gl_image = render_gl(lambda p: gpu.draw(p, old, new, progress))
+    raster_image = render_raster(lambda p: cpu.draw_fallback(p, old, new, progress))
+    assert mismatch(gl_image, raster_image) < 0.02
+    gpu.release()
+
+
 EFFECTS = {"mask": lambda: MaskTransition(shape="noise", softness=0.1, rng=random.Random(1)),
-           "wet plate": lambda: WetPlateTransition(rng=random.Random(5))}
+           "wet plate": lambda: WetPlateTransition(rng=random.Random(5)),
+           "channel change": lambda: ChannelChangeTransition(rng=random.Random(7))}
 
 
 @pytest.mark.parametrize("progress", [0.0, 0.1, 0.3])

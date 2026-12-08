@@ -10,6 +10,7 @@ transition_types().
 from typing import Dict, Type
 
 from src.TransitionBlocks import BlocksTransition
+from src.TransitionChannelChange import ChannelChangeTransition
 from src.TransitionFade import FadeTransition
 from src.TransitionMask import MaskTransition
 from src.Transitions import Transition
@@ -20,5 +21,5 @@ from src.TransitionZoom import ZoomTransition
 
 TRANSITIONS: Dict[str, Type[Transition]] = {
     cls.NAME: cls for cls in (FadeTransition, StarSwipeTransition, ZoomTransition, SpinTransition, MaskTransition,
-                BlocksTransition, WetPlateTransition)
+                BlocksTransition, WetPlateTransition, ChannelChangeTransition)
 }

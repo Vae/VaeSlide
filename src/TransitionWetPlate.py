@@ -231,16 +231,16 @@ class WetPlateTransition(ShaderTransition):
             return
         pour, flaws = self.fields_for(w, h)
         fh, fw = pour.shape
-        layer = plate_layer(_render_small(new, fw, fh), pour, flaws, progress)
+        layer = plate_layer(render_small(new, fw, fh), pour, flaws, progress)
         if fixing:
             layer *= (1.0 - fix_field(pour, progress))[..., None]
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        painter.drawImage(tile_rect(new), _to_image(layer))
+        painter.drawImage(tile_rect(new), to_image(layer))
         painter.restore()
 
 
-def _render_small(tile: Tile, w: int, h: int) -> np.ndarray:
+def render_small(tile: Tile, w: int, h: int) -> np.ndarray:
     """The tile painted at w x h, as premultiplied RGBA floats 0..1."""
     image = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(Qt.GlobalColor.transparent)
@@ -255,7 +255,7 @@ def _render_small(tile: Tile, w: int, h: int) -> np.ndarray:
     return bgra[..., [2, 1, 0, 3]]
 
 
-def _to_image(rgba: np.ndarray) -> QImage:
+def to_image(rgba: np.ndarray) -> QImage:
     """Premultiplied RGBA floats 0..1 as a QImage."""
     h, w = rgba.shape[:2]
     bgra = np.ascontiguousarray((np.clip(rgba[..., [2, 1, 0, 3]], 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8))

@@ -40,8 +40,8 @@ def test_every_shader_file_exists():
         files.update(parts)
     missing = [f for f in files if not os.path.isfile(shader_path(f))]
     assert not missing
-    # the mask and wet plate transitions, every tile shader and every global effect
-    assert len(all_specs()) == 2 + len(TILE_SHADERS) + len(GLOBAL_EFFECTS)
+    # the mask, wet plate and channel change transitions, every tile shader and every global effect
+    assert len(all_specs()) == 3 + len(TILE_SHADERS) + len(GLOBAL_EFFECTS)
 
 
 def test_compose_puts_one_version_first_and_marks_each_file(tmp_path):
@@ -75,7 +75,8 @@ def test_unrelated_numbers_in_a_log_are_left_alone():
 
 
 def test_precompile_lists_follow_the_settings(use_settings):
-    assert {name for name, _ in Transitions.shader_programs()} == {"transition mask", "transition wet plate"}
+    assert {name for name, _ in Transitions.shader_programs()} == {"transition mask", "transition wet plate",
+                                                                   "transition channel change"}
     assert [name for name, _ in TileShaders.shader_programs()] == [
         f"tile shader {name}" for name in TILE_SHADERS]
     assert [name for name, _ in GlobalEffects.shader_programs()] == [
