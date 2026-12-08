@@ -218,13 +218,6 @@ class Settings(SettingsSection):
                 # [min, max] hue degrees per second, random direction; 0 = a fixed random hue shift
                 "degrees per second": [15.0, 45.0],
             },
-            "water drop": {
-                "enabled": True,
-                "chance": 0.35,  # 0..1 chance per new tile
-                "seconds": 2.5,  # how long the ripples run; starts once the tile's centre is on screen
-                "strength": 0.03,    # wave height (max displacement) as a fraction of the tile's height
-                "wavelength": 0.06,  # distance between wave crests as a fraction of the tile's height
-            },
             "shockwave": {
                 "enabled": True,
                 "chance": 0.12,  # 0..1 chance per new tile
@@ -238,6 +231,20 @@ class Settings(SettingsSection):
                 "seconds": 1.2,  # how long the light takes to cross the tile; starts once its centre is on screen
                 "width": 0.35,   # width of the band of light as a fraction of the tile's height
                 "strength": 0.35,  # 0..1, how close to white the middle of the band gets
+            },
+        },
+        # GPU effects over the whole screen (src/GlobalEffect*.py); only on the "opengl" renderer.
+        # Each enabled effect starts on its own every "interval seconds" and plays once.
+        "global effects": {
+            "enabled": True,  # master switch for every global effect
+            "water drop": {
+                "enabled": True,
+                # [min, max] seconds between drops; a drop lands at a random spot on the screen
+                "interval seconds": [20.0, 60.0],
+                "seconds": 3.0,       # how long the ripples run
+                "radius": 0.5,        # how far the ripples spread, as a fraction of the screen height
+                "strength": 0.01,     # wave height (max displacement) as a fraction of the screen height
+                "wavelength": 0.025,  # distance between wave crests as a fraction of the screen height
             },
         },
     }

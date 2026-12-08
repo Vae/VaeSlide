@@ -14,11 +14,12 @@ import pytest
 from PySide6.QtGui import QImage
 
 import helpers
-from src import GLShaders, TileShaders, Transitions
+from src import GLShaders, GlobalEffects, TileShaders, Transitions
 from src.GLShaders import SOURCE_NUMBER_BASE, compose_source, shader_path
 from src.Transitions import ShaderTransition
 from src.TransitionTypes import TRANSITIONS
 from src.TileShaderTypes import TILE_SHADERS
+from src.GlobalEffectTypes import GLOBAL_EFFECTS
 from helpers import meta, pixels
 
 W, H = 64, 36
@@ -26,7 +27,8 @@ W, H = 64, 36
 
 def all_specs():
     return ([cls.program_spec() for cls in TRANSITIONS.values() if issubclass(cls, ShaderTransition)]
-            + [cls.program_spec() for cls in TILE_SHADERS.values()])
+            + [cls.program_spec() for cls in TILE_SHADERS.values()]
+            + [cls.program_spec() for cls in GLOBAL_EFFECTS.values()])
 
 
 # ----------------------------------------------------------------------
@@ -38,7 +40,8 @@ def test_every_shader_file_exists():
         files.update(parts)
     missing = [f for f in files if not os.path.isfile(shader_path(f))]
     assert not missing
-    assert len(all_specs()) == 2 + len(TILE_SHADERS)  # the mask and wet plate transitions and every tile shader
+    # the mask and wet plate transitions, every tile shader and every global effect
+    assert len(all_specs()) == 2 + len(TILE_SHADERS) + len(GLOBAL_EFFECTS)
 
 
 def test_compose_puts_one_version_first_and_marks_each_file(tmp_path):
@@ -57,12 +60,12 @@ def test_compose_puts_one_version_first_and_marks_each_file(tmp_path):
 
 
 @pytest.mark.parametrize("log, expected", [
-    ("101(7) : error C1008: undefined variable \"foo\"", "tile/water_drop.glsl:7 : error C1008"),  # NVIDIA
-    ("101:7(12): error: `foo' undeclared", "tile/water_drop.glsl:7(12): error"),                  # Mesa
-    ("ERROR: 101:7: 'foo' : undeclared identifier", "tile/water_drop.glsl:7: 'foo'"),             # AMD / Intel
+    ("101(7) : error C1008: undefined variable \"foo\"", "tile/shockwave.glsl:7 : error C1008"),  # NVIDIA
+    ("101:7(12): error: `foo' undeclared", "tile/shockwave.glsl:7(12): error"),                  # Mesa
+    ("ERROR: 101:7: 'foo' : undeclared identifier", "tile/shockwave.glsl:7: 'foo'"),             # AMD / Intel
 ])
 def test_error_locations_name_the_file(log, expected):
-    files = ("tile/inputs.glsl", "tile/water_drop.glsl")
+    files = ("tile/inputs.glsl", "tile/shockwave.glsl")
     assert expected in GLShaders._readable_log(log, files)
 
 
@@ -75,12 +78,18 @@ def test_precompile_lists_follow_the_settings(use_settings):
     assert {name for name, _ in Transitions.shader_programs()} == {"transition mask", "transition wet plate"}
     assert [name for name, _ in TileShaders.shader_programs()] == [
         f"tile shader {name}" for name in TILE_SHADERS]
+    assert [name for name, _ in GlobalEffects.shader_programs()] == [
+        f"global effect {name}" for name in GLOBAL_EFFECTS]
     use_settings({"tile transition": {"use shaders": False},
-                  "tile shaders": {name: {"enabled": name == "hue rotate"} for name in TILE_SHADERS}})
+                  "tile shaders": {name: {"enabled": name == "hue rotate"} for name in TILE_SHADERS},
+                  "global effects": {"water drop": {"enabled": False}}})
     assert Transitions.shader_programs() == []
     assert [name for name, _ in TileShaders.shader_programs()] == ["tile shader hue rotate"]
-    use_settings({"tile transition": {"type": "fade"}, "tile shaders": {"enabled": False}})
+    assert GlobalEffects.shader_programs() == []
+    use_settings({"tile transition": {"type": "fade"}, "tile shaders": {"enabled": False},
+                  "global effects": {"enabled": False}})
     assert Transitions.shader_programs() == [] and TileShaders.shader_programs() == []
+    assert GlobalEffects.shader_programs() == []
 
 
 # ----------------------------------------------------------------------

@@ -43,10 +43,11 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
   - **Pan and zoom**: a slow camera move inside the tile, zooming in or out while drifting across the picture
   - **Develop**: the tile arrives as coarse, faded sepia blocks and resolves into the picture as it comes on screen
   - **Hue rotate**: the tile's colours slowly cycle around the colour wheel
-  - **Water drop**: ripples spread across the tile as it comes on screen, bending and lighting the image
   - **Shockwave**: one sharp ring bursts across the tile, bending the image with a slight colour split
   - **Light sweep**: a soft band of light glints across the tile, like light catching a glossy photo
 - Shaded tiles keep their effect through every transition, including perspective, opacity and clipping
+- Effects over the whole screen, each starting on its own every so often:
+  - **Water drop**: a drop lands somewhere on the screen and ripples spread out across whatever is there, bending and lighting the picture
 - Every effect can be turned off, one at a time or all together
 
 ### Other
@@ -171,8 +172,10 @@ Optional `settings.json` in the repo root. Every key has a built-in default, so 
   "tile video": {"max loaded videos": 3, "stop scroll min length": 20},
   "tile maze": {"count": 0},
   "tile shaders": {
-    "hue rotate": {"enabled": true, "chance": 0.15},
-    "water drop": {"enabled": false}
+    "hue rotate": {"enabled": true, "chance": 0.15}
+  },
+  "global effects": {
+    "water drop": {"interval seconds": [30, 90]}
   }
 }
 ```
@@ -186,6 +189,8 @@ Turning effects off:
 | `"renderer": "raster"` | Every GPU effect |
 | `"tile shaders": {"enabled": false}` | All tile shaders |
 | `"tile shaders": {"hue rotate": {"enabled": false}}` | One tile shader (or set its `"chance"` to 0) |
+| `"global effects": {"enabled": false}` | All global effects |
+| `"global effects": {"water drop": {"enabled": false}}` | One global effect |
 | `"tile transition": {"use shaders": false}` | GPU transitions; the QPainter versions are used instead |
 | `"tile transition": {"type": "none"}` | Transitions; swaps happen instantly |
 | `"tile swap seconds": 0` | Swapping |

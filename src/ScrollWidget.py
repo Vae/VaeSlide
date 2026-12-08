@@ -17,6 +17,7 @@ from src.AssetLibrary import AssetPools
 from src.AssetLoader import AssetLoader
 from src.FrameClock import REFERENCE_FPS, FrameClock
 from src.FrameStats import FrameStats
+from src.GlobalEffects import GlobalEffects
 from src.ImageCache import ImageCache
 from src.ScrollLayer import LayerConfig, ScrollLayer, layer_heights, parse_layer_configs
 from src.Settings import Settings, get_settings
@@ -91,6 +92,8 @@ class ScrollWidgetMixin(_MixinBase):
         # The left-clicked tile while it's zoomed in (see TileFocus.py), and the blurred layers behind it
         self._focus: Optional[TileFocus] = None
         self._backdrop = Backdrop()
+        # Effects over the whole screen, such as a water drop (see GlobalEffects.py)
+        self._effects = GlobalEffects()
 
         self._configure_window()
 
@@ -220,6 +223,12 @@ class ScrollWidgetMixin(_MixinBase):
                     done = True
                 if done:
                     self._end_focus()
+            try:
+                # No new effects start while a tile is zoomed in; running ones play out
+                self._effects.tick(frames / REFERENCE_FPS, QRectF(self.rect()), may_start=focus is None)
+            except Exception:
+                self._log_tick_error("A global effect failed; dropping the running ones")
+                self._effects.release()
         finally:
             self.update()  # trigger repaint
 
@@ -250,7 +259,7 @@ class ScrollWidgetMixin(_MixinBase):
     # Painting
     # ------------------------------------------------------------------
     def _paint_scene(self) -> None:
-        """Paint every layer onto this widget; called from the subclass's paint hook."""
+        """Paint every layer, then the global effects, onto this widget; called from the subclass's paint hook."""
         start = time.perf_counter()
         painter = QPainter(self)
         # Always end the painter: one left active on the widget would make every later paint fail
@@ -263,6 +272,7 @@ class ScrollWidgetMixin(_MixinBase):
                 self._paint_layers(painter)
             else:
                 self._paint_focus(painter, focus)
+            self._effects.draw(painter)  # over everything painted so far
         finally:
             painter.end()
         if self._frame_stats:

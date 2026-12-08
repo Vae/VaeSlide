@@ -68,10 +68,13 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 | `TransitionFade.py`, `TransitionStarSwipe.py`, `TransitionZoom.py`, `TransitionSpin.py`, `TransitionMask.py`, `TransitionBlocks.py`, `TransitionWetPlate.py` | One transition each, with its own settings accessor where it has keys (`star_config()`, `mask_config()`, `blocks_config()`, `wet_plate_config()`). `TransitionMask.py` also holds the `MASKS` shapes and the `value_noise` and `equalize` helpers. `TransitionWetPlate.py`'s phase constants are repeated in `wet_plate.glsl`; `test_gl_transitions.py` catches them drifting apart. |
 | `TileShaders.py` | Core of the per-tile GPU effects: the `TileShader` and `OneShotShader` base classes (`OneShotShader` plays once as the tile appears, `t` 0→1 over `seconds`), the `read_chance`/`read_seconds`/`read_fraction` helpers for each shader's `read_config`, the shared `"tile shaders"` settings, and the per-tile lifecycle (`assign`, `tick`, `draw`, `release`). |
 | `TileShaderTypes.py` | The `TILE_SHADERS` registry, in the order shaders run on a tile. `TileShaders.tile_shader_types()` imports it inside the function, because every shader module imports `TileShaders` for its base class; keep it that way to avoid an import cycle. |
-| `TileShaderPanZoom.py`, `TileShaderDevelop.py`, `TileShaderHueRotate.py`, `TileShaderWaterDrop.py`, `TileShaderShockwave.py`, `TileShaderLightSweep.py` | One tile shader each, with its config dataclass. |
+| `TileShaderPanZoom.py`, `TileShaderDevelop.py`, `TileShaderHueRotate.py`, `TileShaderShockwave.py`, `TileShaderLightSweep.py` | One tile shader each, with its config dataclass. |
+| `GlobalEffects.py` | Core of the whole-screen GPU effects: the `GlobalEffect` base class (one run of an effect, `t` 0→1 over `seconds`, with an `area()` it changes), the `read_interval`/`read_seconds`/`read_fraction` helpers, the shared `"global effects"` settings, and `GlobalEffects`, which the widget owns: `tick()` starts each enabled effect every `"interval seconds"` (not while a tile is zoomed) and plays the running ones; `draw()` runs at the end of `_paint_scene()`, copies the effects' area of the frame into a texture (`TileTarget.capture`) and shades it back. |
+| `GlobalEffectTypes.py` | The `GLOBAL_EFFECTS` registry. `GlobalEffects.global_effect_types()` imports it inside the function, for the same import-cycle reason as the other registries. |
+| `GlobalEffectWaterDrop.py` | One global effect per `GlobalEffect<Name>.py`, with its config dataclass. |
 | `GLContext.py` | GL plumbing shared by the two below: `is_gl_painter`, `native_painting`, the per-context state (`context_state()`), and deferred deletion. |
 | `GLShaders.py` | Shader programs: composing the GLSL files, building and caching per context, reloading on change, `precompile`, and `set_uniform`/`set_sampler`. |
-| `GLDrawing.py` | Drawing with them: `PaintState`, `TileTarget` (FBO), `float_texture`, and `draw_quad`. |
+| `GLDrawing.py` | Drawing with them: `PaintState`, `TileTarget` (FBO; `render()` draws into it, `capture()` copies part of the frame being drawn), `float_texture`, and `draw_quad`. |
 | `Tile.py`, `TileTypes.py` | `MetaTile` (an asset), `Tile` (a placed instance), `TileContext` (shared services), and the `TILE_TYPES` registry. |
 | `TileImage.py`, `TileVideo.py`, `TileMaze.py` + `MazeGenerators.py`, `Tile3DPipes.py` | The tile types, each with its scanner. |
 | `AssetScanner.py` | Scanner base class, `read_asset_sources()` for assets.json, and `list_media_files()` (depth-limited, skips dot-folders and the archive folder). |
@@ -80,7 +83,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 | `AppPaths.py` | `app_dir()` and `app_file()`: where the user's files are (see Running). |
 | `Diagnostics.py` | Logging (to the console and/or a rotating log file, see `log_handlers()`), excepthooks, faulthandler to `crash.log`, the Qt message handler. `main()` calls `install()`; importing any module has no side effects. |
 | `Version.py` | `VERSION`; see Releases under Checks and CI. |
-| `src/shaders/` | All GLSL: `common/` (the vertex shader, the fragment header and main), `tile/` and `transition/` (an `inputs.glsl` each, plus one file per effect). |
+| `src/shaders/` | All GLSL: `common/` (the vertex shader, the fragment header and main), `tile/`, `transition/` and `global/` (an `inputs.glsl` each, plus one file per effect). |
 
 ## Rules that matter
 
@@ -117,10 +120,11 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 - A shader file defines `vec4 shade(vec2 uv)`, returning a premultiplied colour. It goes after its folder's `inputs.glsl`.
   - Sample tile textures with `tile_uv(uv)`, because GL renders them upside down.
   - Transition textures: units 0 and 1 are the old and new tiles, 2–6 are for `extra_textures()`, and 7 is the clip mask.
+  - Global effect lengths are fractions of the screen height in settings; convert them to texture pixels in `set_uniforms(program, box, size)`, since the captured `box` is only the effect's `area()`.
   - Set uniforms with `GLShaders.set_uniform`/`set_sampler`, never PySide's `setUniformValue` with plain numbers; its overloads are ambiguous.
 - Shader programs are cached per context, keyed by the C++ context pointer (`shiboken6.getCppPointer`), not by `id()` of a PySide wrapper. The wrappers aren't stable, and keying by `id()` recompiled every shader on every draw.
   - Files are checked for changes every second and rebuilt. A failed rebuild keeps the previous program; a program that never built returns None, and callers fall back.
-  - `initializeGL` precompiles `Transitions.shader_programs() + TileShaders.shader_programs()`. Both lists follow the settings.
+  - `initializeGL` precompiles `Transitions.shader_programs() + TileShaders.shader_programs() + GlobalEffects.shader_programs()`. All three lists follow the settings.
 - `draw_quad` applies the painter's full transform (perspective included), opacity and clip. A shader quad therefore behaves like normal QPainter drawing inside any transition.
 - `TileTarget` FBOs need a depth/stencil attachment. QPainter's GL engine fills paths with the stencil buffer; without it, every non-rectangle fills its bounding box.
 - Delete GL objects only while their context is current: hand them to `defer_delete()`. `paintGL` calls `collect_garbage()` first thing each frame.
@@ -133,6 +137,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 
 - **New tile type:** subclass `Tile` with `TYPE` and `SCANNER` set, and subclass `AssetScanner` (`NEEDS_PATH = False` if it needs no folder). The constructor is `(meta_tile, x, h, ctx)`. Folder scanners list files with `list_media_files` so they honour depth. Add the class to `src/TileTypes.py` and give it a `@section_config` settings section. Override `tick`, `can_swap`, `swap_seconds`, `scroll_factor` (to slow or stop its layer while on screen, as long videos do) or `describe` as needed. `TileMaze` is the simplest complete example.
 - **New transition:** in a new `src/Transition<Name>.py`, subclass `Transition` with `NAME` and `draw(painter, old, new, progress)`, where progress goes 0→1. For a shader transition, subclass `ShaderTransition` instead, with a `SHADER` file in `src/shaders/transition/` and a `draw_fallback` (by default a fade). Add it to the tuple in `src/TransitionTypes.py`, and free per-swap resources in `release()`. Override `duration(seconds)` if it needs a different length from `"seconds"`, as blocks does.
+- **New global effect:** in a new `src/GlobalEffect<Name>.py`, subclass `GlobalEffect` with `NAME`, a config dataclass that has `enabled`, `interval` and `seconds` (built by `read_config`), and a `SHADER` file in `src/shaders/global/` whose GLSL ends exactly on the plain screen at `t` = 1. Override `area()` to keep the captured part of the screen small, and `set_uniforms`. Register it in `GLOBAL_EFFECTS` (`src/GlobalEffectTypes.py`) and add its defaults to `"global effects"`.
 - **New tile shader:** in a new `src/TileShader<Name>.py`, subclass `TileShader` (or `OneShotShader` for a one-off effect, whose GLSL must end exactly on the plain tile at `t` = 1) with `NAME`, a config dataclass that has `enabled` and `chance` (built by `read_config`), and a `SHADER` file in `src/shaders/tile/`. Override `tick`, `active` or `set_uniforms` as needed, register it in `TILE_SHADERS` (`src/TileShaderTypes.py`) at its place in the running order, and add its defaults to `"tile shaders"`. `tests/test_tile_shaders.py` checks every one-shot's timing and its final frame automatically.
 
 ## Notes

@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import Callable, Iterator, List, Optional, Tuple
 
 import numpy as np
-from PySide6.QtCore import QRectF, QSize
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize
 from PySide6.QtGui import QColor, QOpenGLFunctions, QPainter, QPainterPath, QTransform
 from PySide6.QtOpenGL import (QOpenGLFramebufferObject, QOpenGLPaintDevice, QOpenGLShaderProgram, QOpenGLTexture,
                               QOpenGLVertexArrayObject)
@@ -43,6 +43,7 @@ GL_ONE_MINUS_SRC_ALPHA = 0x0303
 GL_TEXTURE_2D = 0x0DE1
 GL_TEXTURE0 = 0x84C0
 GL_COLOR_BUFFER_BIT = 0x4000
+GL_NEAREST = 0x2600
 
 MAX_TARGET_SIZE = 4096  # px; offscreen targets are capped to this on each side
 SCALE_STEPS = 8         # tile textures are rendered at scales rounded up to 1/SCALE_STEPS
@@ -177,6 +178,27 @@ class TileTarget:
             draw(painter)
             painter.end()
         self._content = content
+
+    def capture(self, gl: QOpenGLFunctions, device: QRect, state: PaintState) -> None:
+        """
+        Copy `device` (device pixels, (0, 0) at the top left) of the target
+        being drawn to, whose painter's state is `state`, into this one. The
+        source is the innermost bound TileTarget, or else the widget's own
+        framebuffer. The texture ends up the same way up as one made by
+        render(). Call inside native_painting().
+        """
+        source = _bound[-1] if _bound else None  # None: the context's default, the widget's framebuffer
+        source_height = state.target.height()
+        with self.bound(gl, device.size()):
+            assert self._fbo is not None  # bound() created it
+            size = self._fbo.size()
+            # GL rects start at the bottom left. Same size: a multisampled source resolves as it copies.
+            flipped = QRect(device.x(), source_height - device.y() - device.height(), device.width(), device.height())
+            # The stubs don't allow None for `source`, but Qt takes it as the default framebuffer
+            QOpenGLFramebufferObject.blitFramebuffer(self._fbo, QRect(QPoint(0, 0), size),
+                                                     source,  # pyright: ignore[reportArgumentType]
+                                                     flipped, GL_COLOR_BUFFER_BIT, GL_NEAREST)
+        self._content = None
 
     def offscreen_state(self, rect: QRectF) -> PaintState:
         """A PaintState that fills this whole target with `rect` (after render(..., rect, ...))."""

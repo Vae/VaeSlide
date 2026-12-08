@@ -23,7 +23,6 @@ from src.TileShaderPanZoom import PanZoomShader
 from src.TileShaders import OneShotShader, shaders_config
 from src.TileShaderShockwave import ShockwaveShader
 from src.TileShaderTypes import TILE_SHADERS
-from src.TileShaderWaterDrop import WaterDropShader
 from src.TransitionMask import MaskTransition
 from src.TransitionSpin import SpinTransition
 from src.TransitionStarSwipe import StarSwipeTransition
@@ -36,7 +35,7 @@ CANVAS = (W + 2 * X, H + 2 * Y)
 
 
 def all_on(use_settings, **overrides):
-    """Every shader enabled with chance 1, plus per-shader overrides, e.g. water_drop={"seconds": 1}."""
+    """Every shader enabled with chance 1, plus per-shader overrides, e.g. shockwave={"seconds": 1}."""
     section: dict[str, Any] = {"enabled": True}
     for name in TILE_SHADERS:
         section[name] = {"enabled": True, "chance": 1.0, **overrides.get(name.replace(" ", "_"), {})}
@@ -94,8 +93,8 @@ def hue(degrees: float) -> HueRotateShader:
     return shader
 
 
-def drop(t: float) -> WaterDropShader:
-    shader = WaterDropShader(shaders_config().shaders["water drop"], random.Random(0))
+def wave(t: float) -> ShockwaveShader:
+    shader = ShockwaveShader(shaders_config().shaders["shockwave"], random.Random(0))
     shader.centre, shader.started, shader.t = (0.5, 0.5), 0.0, t
     return shader
 
@@ -104,7 +103,7 @@ def drop(t: float) -> WaterDropShader:
 # Settings and assignment
 # ----------------------------------------------------------------------
 def test_registry():
-    assert list(TILE_SHADERS) == ["pan and zoom", "develop", "hue rotate", "water drop", "shockwave", "light sweep"]
+    assert list(TILE_SHADERS) == ["pan and zoom", "develop", "hue rotate", "shockwave", "light sweep"]
     for name, cls in TILE_SHADERS.items():
         assert cls.NAME == name
 
@@ -112,14 +111,14 @@ def test_registry():
 def test_config_validation(use_settings):
     use_settings({"tile shaders": {
         "hue rotate": {"chance": 7, "degrees per second": [-20, 10]},
-        "water drop": {"chance": -1, "seconds": 0, "strength": 5, "wavelength": 0},
+        "shockwave": {"chance": -1, "seconds": 0, "strength": 5, "width": 9},
     }})
     cfg = shaders_config()
     assert cfg.enabled
-    hue_cfg, drop_cfg = cfg.shaders["hue rotate"], cfg.shaders["water drop"]
+    hue_cfg, wave_cfg = cfg.shaders["hue rotate"], cfg.shaders["shockwave"]
     assert hue_cfg.chance == 1.0 and hue_cfg.degrees_per_second == (0.0, 10.0)
-    assert drop_cfg.chance == 0.0 and drop_cfg.seconds == 0.1
-    assert drop_cfg.strength == 0.2 and drop_cfg.wavelength == 0.005
+    assert wave_cfg.chance == 0.0 and wave_cfg.seconds == 0.1
+    assert wave_cfg.strength == 0.2 and wave_cfg.width == 1.0
 
 
 def test_new_shader_config_validation(use_settings):
@@ -168,7 +167,7 @@ def test_chance_is_respected(use_settings, quad_type):
 
 
 def test_strip_assigns_and_ticks_shaders(use_settings, quad_type, monkeypatch):
-    all_on(use_settings, water_drop={"seconds": 2.0})
+    all_on(use_settings, shockwave={"seconds": 2.0})
     import src.HorizontalStrip as strip_module
     clock = [10.0]
     monkeypatch.setattr(strip_module, "time", type("T", (), {"monotonic": staticmethod(lambda: clock[0])}))
@@ -179,12 +178,12 @@ def test_strip_assigns_and_ticks_shaders(use_settings, quad_type, monkeypatch):
     assert on_screen and off_screen  # the leading-edge buffer holds tiles beyond the screen
     for tile in strip.tiles:
         assert [s.NAME for s in tile.shaders] == list(TILE_SHADERS)
-    drop_index = list(TILE_SHADERS).index("water drop")
-    assert all(t.shaders[drop_index].active() for t in on_screen)
-    assert not any(t.shaders[drop_index].active() for t in off_screen)  # drops wait until the tile appears
+    wave_index = list(TILE_SHADERS).index("shockwave")
+    assert all(t.shaders[wave_index].active() for t in on_screen)
+    assert not any(t.shaders[wave_index].active() for t in off_screen)  # waits until the tile appears
     clock[0] = 13.0
     strip.scroll(0.0)
-    assert not any(t.shaders[drop_index].active() for t in on_screen)   # finished after 2 s
+    assert not any(t.shaders[wave_index].active() for t in on_screen)   # finished after 2 s
 
 
 def test_discarded_tiles_release_their_shaders(use_settings, quad_type):
@@ -225,9 +224,9 @@ def test_hue_speed_zero_is_a_fixed_shift(use_settings, quad_type):
     assert shader.degrees == first == shader.start_degrees
 
 
-def test_water_drop_waits_for_the_tile_to_appear_and_load(use_settings, quad_type):
-    use_settings({"tile shaders": {"water drop": {"seconds": 2.0}}})
-    shader = WaterDropShader(shaders_config().shaders["water drop"], random.Random(0))
+def test_one_shot_waits_for_the_tile_to_appear_and_load(use_settings, quad_type):
+    use_settings({"tile shaders": {"shockwave": {"seconds": 2.0}}})
+    shader = ShockwaveShader(shaders_config().shaders["shockwave"], random.Random(0))
     tile = quads(quad_type)
     tile.ready = False
     shader.tick(tile, 1.0, True)
@@ -309,8 +308,8 @@ def test_light_sweep_travels_sideways(use_settings):
 def test_without_gl_tiles_draw_plainly(qapp, use_settings, quad_type):
     all_on(use_settings)
     shaded, plain = quads(quad_type), quads(quad_type)
-    shaded.shaders = [hue(120.0), drop(0.5), pan_zoom(1.5), one_shot(DevelopShader, 0.0),
-                      one_shot(ShockwaveShader, 0.4), one_shot(LightSweepShader, 0.5)]
+    shaded.shaders = [hue(120.0), pan_zoom(1.5), one_shot(DevelopShader, 0.0),
+                      wave(0.4), one_shot(LightSweepShader, 0.5)]
     a = helpers.render_raster(shaded.paint, CANVAS, (0, Y))
     b = helpers.render_raster(plain.draw, CANVAS, (0, Y))
     assert mismatch(a, b, tolerance=0) == 0.0
@@ -347,9 +346,9 @@ def test_hue_rotation_turns_the_colour_wheel(gl, use_settings, quad_type):
     assert close(colour(image, *QUADRANTS[3]), (0, 255, 255))   # yellow -> cyan
 
 
-def test_zero_hue_and_finished_drop_match_the_plain_tile(gl, use_settings, quad_type):
+def test_zero_hue_and_finished_shockwave_match_the_plain_tile(gl, use_settings, quad_type):
     shaded, plain = quads(quad_type), quads(quad_type)
-    shaded.shaders = [hue(0.0), drop(1.0)]  # drop at t = 1: no waves left
+    shaded.shaders = [hue(0.0), wave(1.0)]  # shockwave at t = 1: gone
     assert mismatch(gl_image(shaded.paint), gl_image(plain.draw)) == 0.0
 
 
@@ -418,19 +417,9 @@ def test_shaders_chain_in_order(gl, use_settings, quad_type):
     assert close(colour(image, *QUADRANTS[0]), (0, 0, 255))
 
 
-def test_water_drop_ripples_inside_the_tile(gl, use_settings, quad_type):
-    shaded, plain = quads(quad_type), quads(quad_type)
-    shaded.shaders = [drop(0.3)]
-    rippled, flat = gl_image(shaded.paint), gl_image(plain.draw)
-    assert mismatch(rippled, flat) > 0.01  # the quadrant edges are bent
-    outside = pixels(rippled).copy()
-    outside[Y:Y + H, X:X + W] = 0
-    assert outside[..., :3].max() == 0
-
-
 def test_inactive_shaders_cost_nothing(gl, use_settings, quad_type, monkeypatch):
     tile = quads(quad_type)
-    waiting = drop(0.0)
+    waiting = wave(0.0)
     waiting.started = None  # not on screen yet
     tile.shaders = [waiting]
     monkeypatch.setattr(TileShaders, "_draw_gl", lambda *a: pytest.fail("ran a shader pass"))
@@ -550,10 +539,10 @@ def test_unchanged_content_is_not_redrawn(gl, use_settings, quad_type):
         canvas.close()
 
 
-def test_finished_drop_frees_its_texture(gl, use_settings, quad_type):
-    use_settings({"tile shaders": {"water drop": {"seconds": 1.0}}})
+def test_finished_one_shot_frees_its_texture(gl, use_settings, quad_type):
+    use_settings({"tile shaders": {"shockwave": {"seconds": 1.0}}})
     tile = quads(quad_type)
-    shader = WaterDropShader(shaders_config().shaders["water drop"], random.Random(0))
+    shader = ShockwaveShader(shaders_config().shaders["shockwave"], random.Random(0))
     tile.shaders = [shader]
     shader.tick(tile, 0.0, True)
     shader.tick(tile, 0.5, True)

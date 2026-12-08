@@ -14,12 +14,10 @@ from src.TileShaderHueRotate import HueRotateShader
 from src.TileShaderLightSweep import LightSweepShader
 from src.TileShaderPanZoom import PanZoomShader
 from src.TileShaderShockwave import ShockwaveShader
-from src.TileShaderWaterDrop import WaterDropShader
 from src.TileShaders import TileShader
 
 # The order shaders run in when a tile gets several: the view first (pan and
 # zoom), then the picture's look, then distortions, and the light on top.
 TILE_SHADERS: Dict[str, Type[TileShader]] = {
-    cls.NAME: cls for cls in (PanZoomShader, DevelopShader, HueRotateShader, WaterDropShader,
-                              ShockwaveShader, LightSweepShader)
+    cls.NAME: cls for cls in (PanZoomShader, DevelopShader, HueRotateShader, ShockwaveShader, LightSweepShader)
 }

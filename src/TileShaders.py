@@ -1,6 +1,7 @@
 """
 Tile shaders: GPU effects drawn over a tile, such as a hue rotation,
-ripples from a water drop or a slow pan and zoom.
+a shockwave or a slow pan and zoom. Effects over the whole screen are
+global effects (GlobalEffects.py).
 
 Each new tile rolls every enabled shader's "chance" (HorizontalStrip calls
 assign()); a tile can get several, which run in order, each one reading
@@ -55,7 +56,7 @@ class TileShader:
     One effect on one tile. Instances are made per tile, so they may keep
     random per-tile state and animation clocks.
 
-    SHADER is its GLSL file under src/shaders (e.g. "tile/water_drop.glsl"),
+    SHADER is its GLSL file under src/shaders (e.g. "tile/shockwave.glsl"),
     which defines `vec4 shade(vec2 uv)`. It comes after tile/inputs.glsl:
 
         vec2 uv;                // 0..1 across the tile, (0, 0) at the top left
