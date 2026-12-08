@@ -34,6 +34,8 @@ class GLEndlessScrollWidget(ScrollWidgetMixin, QOpenGLWidget):
     # The frame loop runs off frameSwapped; this timer only restarts it if frames stop
     # being presented (e.g. the window is hidden, so update() never paints)
     WATCHDOG_MS = 100
+    # Frames not presented for this long are logged as a stall (and again when they come back)
+    STALL_SECONDS = 2.0
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -43,6 +45,8 @@ class GLEndlessScrollWidget(ScrollWidgetMixin, QOpenGLWidget):
         self.setFormat(surface_format)
         # paintGL draws the whole frame, so Qt needn't clear or keep the old one
         self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.NoPartialUpdate)
+        self._last_swap = time.perf_counter()
+        self._stalled = False
 
     def _start_animation(self) -> None:
         """
@@ -56,6 +60,11 @@ class GLEndlessScrollWidget(ScrollWidgetMixin, QOpenGLWidget):
         self.update()
 
     def _on_frame_swapped(self) -> None:
+        now = time.perf_counter()
+        if self._stalled:
+            logger.info("Frames are presented again after %.1f s.", now - self._last_swap)
+            self._stalled = False
+        self._last_swap = now
         # If the driver ignores vsync, swaps return immediately; hold the loop back
         # instead of spinning. Short enough not to matter when vsync works: the
         # compositor can return a swap a few ms after the one before it.
@@ -67,7 +76,13 @@ class GLEndlessScrollWidget(ScrollWidgetMixin, QOpenGLWidget):
             self._advance()
 
     def _on_timer(self) -> None:
-        if self._clock.since_last(time.perf_counter()) * 1000 >= self.WATCHDOG_MS:
+        now = time.perf_counter()
+        if not self._stalled and self.isVisible() and now - self._last_swap >= self.STALL_SECONDS:
+            # The animation goes on, but nothing reaches the screen (e.g. a lost GL context)
+            logger.warning("No frame presented for %.1f s; the watchdog keeps the animation going.",
+                           now - self._last_swap)
+            self._stalled = True
+        if self._clock.since_last(now) * 1000 >= self.WATCHDOG_MS:
             self._advance()
 
     def initializeGL(self) -> None:  # noqa: N802

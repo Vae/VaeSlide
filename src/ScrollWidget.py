@@ -100,6 +100,7 @@ class ScrollWidgetMixin(_MixinBase):
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._on_timer)
+        self._tick_errors = 0  # exceptions caught in _tick (see _log_tick_error)
         self._start_animation()
 
         # Make the widget react to any input
@@ -190,14 +191,60 @@ class ScrollWidgetMixin(_MixinBase):
         self._tick(seconds * REFERENCE_FPS)
 
     def _tick(self, frames: float = 1.0) -> None:
-        """Advance everything by `frames` reference frames (1/60 s each) and repaint."""
-        # Hand finished background loads to their tiles before moving anything
-        self._asset_loader.process_completed()
-        for layer in self._layers:
-            layer.tick(self._speed_scale, frames)
-        if self._focus is not None and self._focus.advance(frames / REFERENCE_FPS):
-            self._end_focus()
-        self.update()  # trigger repaint
+        """
+        Advance everything by `frames` reference frames (1/60 s each) and repaint.
+
+        An exception here must not escape: Qt would log it and call the next
+        frame, which would fail the same way before reaching update(), freezing
+        the whole screen while input still works. So each part is guarded, a
+        failing layer is rebuilt, and the repaint always happens.
+        """
+        try:
+            try:
+                # Hand finished background loads to their tiles before moving anything
+                self._asset_loader.process_completed()
+            except Exception:
+                self._log_tick_error("Loading a tile failed")
+            for index, layer in enumerate(self._layers):
+                try:
+                    layer.tick(self._speed_scale, frames)
+                except Exception:
+                    self._log_tick_error(f"Layer {index} failed; rebuilding it")
+                    self._rebuild_layer(index, layer)
+            focus = self._focus
+            if focus is not None:
+                try:
+                    done = focus.advance(frames / REFERENCE_FPS)
+                except Exception:
+                    self._log_tick_error("Zooming a tile failed; ending the zoom")
+                    done = True
+                if done:
+                    self._end_focus()
+        finally:
+            self.update()  # trigger repaint
+
+    # The first few errors are logged with their traceback, then only every Nth,
+    # so an error that repeats every frame can't flood the log
+    TICK_ERRORS_LOGGED = 5
+    TICK_ERRORS_EVERY = 600
+
+    def _log_tick_error(self, message: str) -> None:
+        self._tick_errors += 1
+        count = self._tick_errors
+        if count <= self.TICK_ERRORS_LOGGED or count % self.TICK_ERRORS_EVERY == 0:
+            logger.exception("%s (error %d in the frame loop)", message, count)
+
+    def _rebuild_layer(self, index: int, layer: ScrollLayer) -> None:
+        """Drop every tile of a layer whose tick raised, so the state that raised goes too, and refill it."""
+        strip = layer.layout
+        try:
+            strip.removed()
+            strip.cull_and_fill()
+            focus = self._focus
+            if focus is not None and focus.layer is not layer:
+                layer.pause()  # removed() resumed it; the zoom keeps the other layers still
+        except Exception:
+            self._log_tick_error(f"Rebuilding layer {index} failed")
 
     # ------------------------------------------------------------------
     # Painting
@@ -206,16 +253,18 @@ class ScrollWidgetMixin(_MixinBase):
         """Paint every layer onto this widget; called from the subclass's paint hook."""
         start = time.perf_counter()
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        painter.fillRect(self.rect(), self._bg_color)
+        # Always end the painter: one left active on the widget would make every later paint fail
+        try:
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            painter.fillRect(self.rect(), self._bg_color)
 
-        focus = self._focus
-        if focus is None:
-            self._paint_layers(painter)
-        else:
-            self._paint_focus(painter, focus)
-
-        painter.end()
+            focus = self._focus
+            if focus is None:
+                self._paint_layers(painter)
+            else:
+                self._paint_focus(painter, focus)
+        finally:
+            painter.end()
         if self._frame_stats:
             self._frame_stats.record(start, time.perf_counter(), self._clock.late_frames)
 

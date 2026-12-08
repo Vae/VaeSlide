@@ -192,3 +192,38 @@ def test_frame_stats_logs_once_per_window(caplog):
     message = caplog.records[0].getMessage()
     assert message.startswith("[raster] 60.0 fps, paint avg 2.00 ms")
     assert "late frames 3" in message
+
+
+def test_a_failing_layer_does_not_freeze_the_others(qapp, use_settings, tile_type, caplog):
+    """An exception in one layer's tick used to skip every later layer and the repaint, every frame."""
+    tile_type("good")
+    bad = tile_type("bad")
+    bad.fail = True
+
+    def tick(self, now, visible):
+        if type(self).fail:
+            raise RuntimeError("boom")
+    bad.tick = tick
+
+    w = EndlessScrollWidget(fullscreen=False, layers=[
+        LayerConfig(speed=3.0, types=("bad",)), LayerConfig(speed=3.0, types=("good",))])
+    try:
+        w._timer.stop()
+        w.resize(800, 400)
+        w.build_layers(AssetPools(all=[meta("b.png", type="bad"), meta("g.png", type="good")]))
+        tile = w._layers[1].layout.tiles[-1]  # one that stays on the strip
+        before = tile.x
+        with caplog.at_level(logging.ERROR):
+            for _ in range(3):
+                w._tick()
+        assert tile.x < before  # the good layer kept scrolling
+        assert "boom" in caplog.text
+        # The failing layer is rebuilt, and runs again once the cause is gone
+        bad.fail = False
+        tile = w._layers[0].layout.tiles[-1]
+        x = tile.x
+        w._tick()
+        assert tile.x < x
+    finally:
+        w._asset_loader.shutdown()
+        w.close()
