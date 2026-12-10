@@ -4,8 +4,8 @@ src/shaders, compiled once per context, rebuilt when the files change, and
 their uniforms set.
 
 common/ holds the vertex shader and the start (header.glsl) and end
-(main.glsl) of every fragment shader; tile/ and transition/ hold the
-effects. A fragment shader is header.glsl + the effect's files (its kind's
+(main.glsl) of every fragment shader; tile/, overlay/, transition/ and global/
+hold the effects. A fragment shader is header.glsl + the effect's files (its kind's
 inputs.glsl, then its own file, which defines `vec4 shade(vec2 uv)`
 returning a premultiplied colour) + main.glsl. main.glsl applies the
 painter's opacity and clip, so a shader quad (GLDrawing.draw_quad) behaves

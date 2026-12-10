@@ -16,7 +16,7 @@ import numpy as np
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor, QImage, QPainter
 
-from src import Transitions
+from src import TileShaders, Transitions
 from src.Settings import get_settings, section_config
 from src.Tile import Tile
 from src.Transitions import ease_in_out
@@ -118,9 +118,7 @@ class TileFocus:
 
     def current_rect(self) -> QRectF:
         """Where the tile is drawn now: between its own rectangle and the target."""
-        a, b, t = self.source_rect(), self.target, self.amount
-        return QRectF(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t,
-                      a.width() + (b.width() - a.width()) * t, a.height() + (b.height() - a.height()) * t)
+        return lerp_rect(self.source_rect(), self.target, self.amount)
 
     def draw_tile(self, painter: QPainter) -> None:
         """The tile at current_rect(), through its transition and shaders like anywhere else."""
@@ -132,7 +130,16 @@ class TileFocus:
         painter.scale(rect.width() / self.tile.width, rect.height() / self.tile.height)
         painter.translate(-self.tile.x, 0.0)
         Transitions.draw_tile(painter, self.tile)
+        # The slot may have been caught mid-resize by the pause: ease to the tile's own rectangle
+        slot, own = self.layer.layout.slot_rect(self.tile), Transitions.tile_rect(self.tile)
+        TileShaders.draw_overlays(painter, self.tile, lerp_rect(slot, own, self.amount))
         painter.restore()
+
+
+def lerp_rect(a: QRectF, b: QRectF, t: float) -> QRectF:
+    """The rectangle `t` (0..1) of the way from `a` to `b`."""
+    return QRectF(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t,
+                  a.width() + (b.width() - a.width()) * t, a.height() + (b.height() - a.height()) * t)
 
 
 def fit_rect(width: float, height: float, bounds: QRectF) -> QRectF:

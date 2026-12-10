@@ -103,7 +103,7 @@ def wave(t: float) -> ShockwaveShader:
 # Settings and assignment
 # ----------------------------------------------------------------------
 def test_registry():
-    assert list(TILE_SHADERS) == ["pan and zoom", "develop", "hue rotate", "shockwave", "light sweep"]
+    assert list(TILE_SHADERS) == ["pan and zoom", "develop", "hue rotate", "shockwave", "light sweep", "neon border"]
     for name, cls in TILE_SHADERS.items():
         assert cls.NAME == name
 

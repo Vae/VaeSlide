@@ -12,12 +12,15 @@ from typing import Dict, Type
 from src.TileShaderDevelop import DevelopShader
 from src.TileShaderHueRotate import HueRotateShader
 from src.TileShaderLightSweep import LightSweepShader
+from src.TileShaderNeonBorder import NeonBorderShader
 from src.TileShaderPanZoom import PanZoomShader
 from src.TileShaderShockwave import ShockwaveShader
 from src.TileShaders import TileShader
 
 # The order shaders run in when a tile gets several: the view first (pan and
 # zoom), then the picture's look, then distortions, and the light on top.
+# Overlay shaders (the neon border) are drawn after all of these, over the finished tile.
 TILE_SHADERS: Dict[str, Type[TileShader]] = {
-    cls.NAME: cls for cls in (PanZoomShader, DevelopShader, HueRotateShader, ShockwaveShader, LightSweepShader)
+    cls.NAME: cls for cls in (PanZoomShader, DevelopShader, HueRotateShader, ShockwaveShader, LightSweepShader,
+                              NeonBorderShader)
 }

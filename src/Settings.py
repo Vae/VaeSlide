@@ -234,6 +234,19 @@ class Settings(SettingsSection):
                 "width": 0.35,   # width of the band of light as a fraction of the tile's height
                 "strength": 0.35,  # 0..1, how close to white the middle of the band gets
             },
+            "neon border": {
+                "enabled": True,
+                # 0..1 chance per new tile. The border stays when its tile swaps, and resizes with it;
+                # a tile without one doesn't get one by swapping
+                "chance": 0.15,
+                "segments": [1, 3],    # [min, max] number of lights, 1..6, each in its own random colour
+                "speed": [0.4, 0.8],   # [min, max] how fast they run, in tile heights per second
+                "length": 0.15,        # length of a light as a fraction of the tile's height
+                "trail": 0.85,         # 0..1, length of its fading trail; 1 = all the way to the next light
+                "thickness": 0.007,    # thickness of the line as a fraction of the tile's height
+                "bloom": 0.05,         # how far the glow reaches as a fraction of the tile's height
+                "idle brightness": 0.15,  # 0..1, brightness of the line where no light is passing
+            },
         },
         # GPU effects over the whole screen (src/GlobalEffect*.py); only on the "opengl" renderer.
         # Each enabled effect starts on its own every "interval seconds" and plays once.

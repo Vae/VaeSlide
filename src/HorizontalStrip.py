@@ -3,6 +3,7 @@ import time
 from dataclasses import dataclass
 from typing import List, Optional
 
+from PySide6.QtCore import QRectF
 from PySide6.QtGui import QPainter
 
 from src import TileShaders, Transitions
@@ -61,6 +62,11 @@ class MakeRoom:
         target = self.distance * (Transitions.ease_in_out(self.done / self.frames) if self.frames > 0 else 1.0)
         step, self.moved = target - self.moved, target
         return step
+
+    @property
+    def remaining(self) -> float:
+        """px the tiles still have to move, + = right."""
+        return self.distance - self.moved
 
     @property
     def finished(self) -> bool:
@@ -281,6 +287,21 @@ class HorizontalStrip:
         self.rooms.append(room)
         self._move_neighbours(0.0)  # moves them at once when make room seconds is 0
 
+    def slot_rect(self, tile: Tile) -> QRectF:
+        """
+        The tile's place on the strip. That's its own rectangle, except while its
+        neighbours are making room after a swap: then it runs up to where they
+        are now, so it goes smoothly from the old tile's width to the new one's.
+        """
+        left, right = tile.x, tile.right
+        for room in self.rooms:
+            if room.anchor is tile:
+                if room.side > 0:
+                    right -= room.remaining
+                else:
+                    left -= room.remaining
+        return QRectF(left, 0.0, right - left, tile.height)
+
     def _move_neighbours(self, frames: float) -> None:
         for room in self.rooms:
             step = room.step(frames)
@@ -424,6 +445,8 @@ class HorizontalStrip:
     def draw(self, painter: QPainter) -> None:
         for tile in self._tiles:
             Transitions.draw_tile(painter, tile)
+        for tile in self._tiles:  # over every tile, so neighbours don't cover them
+            TileShaders.draw_overlays(painter, tile, self.slot_rect(tile))
 
     def removed(self):
         self.resume()

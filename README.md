@@ -45,6 +45,7 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
   - **Hue rotate**: the tile's colours slowly cycle around the colour wheel
   - **Shockwave**: one sharp ring bursts across the tile, bending the image with a slight colour split
   - **Light sweep**: a soft band of light glints across the tile, like light catching a glossy photo
+  - **Neon border**: a thin neon line around the tile, with one or more lights in random colours chasing each other clockwise, each with a glowing, fading trail. It stays when the tile swaps, gradually resizing to fit the new one
 - Shaded tiles keep their effect through every transition, including perspective, opacity and clipping
 - Effects over the whole screen, each starting on its own every so often:
   - **Water drop**: a drop lands somewhere on the screen and ripples spread out across whatever is there, bending and lighting the picture

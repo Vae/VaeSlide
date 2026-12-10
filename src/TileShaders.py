@@ -11,18 +11,24 @@ shader runs over it. The last pass goes straight onto the screen (or into
 a transition's texture), following the painter's transform, opacity and
 clip, so shaded tiles look right inside every transition.
 
+Overlay shaders (OverlayShader, e.g. the neon border) are the exception:
+they don't change the tile's picture but draw over it. HorizontalStrip draws
+them after all its tiles, with draw_overlays(), so transitions don't affect
+them and neighbouring tiles don't cover them. They belong to the tile's
+place on the strip: a swap hands them to the replacement.
+
 Shaders only run on the OpenGL renderer. Everywhere else (the raster
 renderer, the offscreen test platform, a shader that fails to compile, or
 "tile shaders" -> "enabled": false) the tile is drawn plainly.
 
-This module is the core: the TileShader and OneShotShader base classes,
+This module is the core: the TileShader, OneShotShader and OverlayShader base classes,
 helpers for reading their settings, the shared "tile shaders" settings,
 and the per-tile lifecycle. Each shader lives in its own TileShader<Name>.py
 module and is registered in TileShaderTypes.py.
 
-To add a shader: in a new module, subclass TileShader (or OneShotShader),
-set NAME, write its GLSL file in src/shaders/tile/ and name it in SHADER
-(it defines `vec4 shade(vec2 uv)` returning a premultiplied colour; see
+To add a shader: in a new module, subclass TileShader (or OneShotShader or
+OverlayShader), set NAME, write its GLSL file in src/shaders/tile/ (or
+overlay/) and name it in SHADER (it defines `vec4 shade(vec2 uv)` returning a premultiplied colour; see
 tile/inputs.glsl), add a config dataclass with `enabled` and `chance` and a
 read_config() for it, override tick()/active()/set_uniforms() as needed,
 and add the class to TILE_SHADERS in TileShaderTypes.py. Its settings go
@@ -132,6 +138,27 @@ class OneShotShader(TileShader):
         GLShaders.set_uniform(program, "t", self.t)
 
 
+class OverlayShader(TileShader):
+    """
+    An effect drawn over the tile instead of changing its picture. It covers
+    the tile's slot (its place on the strip, see HorizontalStrip.slot_rect)
+    plus margin() on every side, on top of the neighbouring tiles. When the
+    tile swaps, the replacement takes it over (carry_overlays), so it keeps
+    running over the transition and follows the slot as its width changes.
+
+    Its GLSL comes after overlay/inputs.glsl and gets no tile texture:
+
+        uniform vec2 size;    // the quad, in strip px
+        uniform vec4 slot;    // the slot within the quad (x, y, w, h)
+        uniform float pixel;  // the size of a device pixel, in strip px
+    """
+    INPUTS: ClassVar[str] = "overlay/inputs.glsl"
+
+    def margin(self, tile: "Tile") -> float:
+        """How far it draws outside the slot, in strip px."""
+        return 0.0
+
+
 # ----------------------------------------------------------------------
 # Helpers for each shader's read_config()
 # ----------------------------------------------------------------------
@@ -216,18 +243,62 @@ def release(tile: "Tile") -> None:
         shader.release()
 
 
+def carry_overlays(old: "Tile", new: "Tile") -> None:
+    """
+    `new` is replacing `old`: it takes over old's overlay shaders, in place of
+    any it was given itself. So an overlay lasts as long as the tile's place on
+    the strip, and "chance" stays the share of places that have it.
+    """
+    for shader in _overlays(new):
+        shader.release()
+    new.shaders = [s for s in new.shaders if not isinstance(s, OverlayShader)] + _overlays(old)
+    old.shaders = [s for s in old.shaders if not isinstance(s, OverlayShader)]
+
+
+def _overlays(tile: "Tile") -> List[OverlayShader]:
+    return [s for s in tile.shaders if isinstance(s, OverlayShader)]
+
+
+def _picture_shaders(tile: "Tile") -> List[TileShader]:
+    """The active shaders that change the tile's picture: all but the overlays."""
+    if not shaders_config().enabled:
+        return []
+    return [s for s in tile.shaders if s.active() and not isinstance(s, OverlayShader)]
+
+
 def paint_key(tile: "Tile") -> object:
     """Like Tile.content_key(), but for what tile.paint() draws: None while a shader is animating it."""
-    if shaders_config().enabled and any(s.active() for s in tile.shaders):
-        return None
-    return tile.content_key()
+    return None if _picture_shaders(tile) else tile.content_key()
 
 
 def draw(painter: QPainter, tile: "Tile") -> None:
     """Draw `tile` through its active shaders, or plainly when there are none or GL isn't available."""
-    shaders = [s for s in tile.shaders if s.active()] if shaders_config().enabled else []
+    shaders = _picture_shaders(tile)
     if not shaders or not GLContext.is_gl_painter(painter) or not _draw_gl(painter, tile, shaders):
         tile.draw(painter)
+
+
+def draw_overlays(painter: QPainter, tile: "Tile", slot: QRectF) -> None:
+    """Draw the tile's overlay shaders around `slot`, in the painter's coordinates. Nothing without GL."""
+    overlays = [s for s in _overlays(tile) if s.active()]
+    if not overlays or not shaders_config().enabled or slot.isEmpty() or not GLContext.is_gl_painter(painter):
+        return
+    for shader in overlays:
+        margin = shader.margin(tile)
+        rect = slot.adjusted(-margin, -margin, margin, margin)
+        state = GLDrawing.PaintState.of(painter, rect)
+        program = GLShaders.shader_program(*shader.program_spec()) if state.visible() else None
+        if program is None:
+            continue
+
+        def set_uniforms(p, shader=shader, margin=margin, rect=rect, state=state) -> None:
+            GLShaders.set_uniform(p, "size", rect.width(), rect.height())
+            GLShaders.set_uniform(p, "slot", margin, margin, slot.width(), slot.height())
+            GLShaders.set_uniform(p, "pixel", 1.0 / state.scale)
+            shader.set_uniforms(p, tile)
+
+        with GLContext.native_painting(painter) as gl:
+            GLDrawing.draw_quad(gl, program, state, (), set_uniforms)
 
 
 def _draw_gl(painter: QPainter, tile: "Tile", shaders: list) -> bool:

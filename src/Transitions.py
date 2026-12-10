@@ -294,7 +294,9 @@ def begin(new: Tile, old: Tile, now: float) -> None:
     """
     Make `new` replace `old` with a transition, or instantly if transitions
     are off. Takes ownership of `old`: it is released when the transition ends.
+    Old's overlay shaders (e.g. a neon border) move to `new`.
     """
+    TileShaders.carry_overlays(old, new)
     finish(old)  # `old` may itself still be mid-transition
     effect = new_transition()
     if effect is None:
@@ -324,7 +326,7 @@ def _discard(tile: Tile) -> None:
 
 
 def draw_tile(painter: QPainter, tile: Tile) -> None:
-    """Draw a tile, through its transition if one is running."""
+    """Draw a tile, through its transition if one is running. Its overlays go on top: TileShaders.draw_overlays."""
     if tile.transition is not None:
         tile.transition.draw(painter, tile)
     else:
