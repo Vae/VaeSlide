@@ -91,13 +91,14 @@ def test_swaps_are_recorded(tile_type, history, clock, use_settings):
     assert new is not tile and lines(history)[before:] == [new.meta_tile.resource_filename]
 
 
-def test_single_mode_records_each_tile_it_shows(tile_type, history, clock):
+def test_single_mode_records_each_tile_it_shows(tile_type, history, clock, use_settings):
+    use_settings({"tile transition": {"type": "none"}})
     tile_type("fake")
     scene = SingleScene(TileContext(history=history), SingleConfig(None, None, (1.0, 1.0), 0.0))
     scene.set_meta_tiles([meta(f"m{i}") for i in range(4)])
     scene.resize(WIDTH, HEIGHT)
     shown = []
-    for _ in range(40):
+    for _ in range(100):
         clock.now += 0.1
         scene.tick()
         if scene.tile is not None and (not shown or shown[-1] is not scene.tile):

@@ -399,3 +399,23 @@ def test_create_tile_uses_the_registry(tile_type):
     assert isinstance(tile, Fake)
     assert (tile.x, tile.height, tile.width) == (5.0, 50, 50)
     assert create_tile(meta("m", type="unknown"), 0, 50, TileContext()) is None
+
+
+def test_the_media_cache_is_keyed_by_forward_slash_paths(tmp_path, media_cache):
+    media_cache.add_dimensions(str(tmp_path / "pics" / "a.png"), 64, 48)
+    media_cache.save_cache()
+    with open(media_cache.cache_file, encoding="utf-8") as f:
+        assert list(json.load(f)) == [posix(tmp_path / "pics" / "a.png")]
+    # Either slash finds it
+    assert media_cache.get_dimensions(posix(tmp_path / "pics" / "a.png")) == (64, 48)
+    assert media_cache.get_dimensions(str(tmp_path / "pics" / "a.png").replace("/", "\\")) == (64, 48)
+
+
+def test_an_old_cache_with_backslashes_is_converted(tmp_path):
+    path = tmp_path / "old.json"
+    old_key = str(tmp_path / "a.png").replace("/", "\\")
+    path.write_text(json.dumps({old_key: [64, 48]}), encoding="utf-8")
+    cache = MediaCache(str(path))
+    assert cache.get_dimensions(posix(tmp_path / "a.png")) == (64, 48)
+    cache.save_cache()
+    assert "\\\\" not in path.read_text(encoding="utf-8")

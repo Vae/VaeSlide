@@ -5,10 +5,16 @@ from typing import Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
+
+def cache_key(path: str) -> str:
+    """The absolute path with forward slashes, like every media path in the app."""
+    return os.path.abspath(path).replace("\\", "/")
+
+
 class MediaCache:
     """
     Persistent cache for media dimensions (width, height) to avoid
-    expensive file loading during startup.
+    expensive file loading during startup. Keyed by absolute path with forward slashes.
     """
 
     def __init__(self, cache_file: str):
@@ -20,7 +26,8 @@ class MediaCache:
         if os.path.exists(self.cache_file):
             try:
                 with open(self.cache_file, 'r', encoding='utf-8') as f:
-                    self._cache = json.load(f)
+                    # Older caches have backslashed Windows paths: convert them, keeping their dimensions
+                    self._cache = {k.replace("\\", "/"): (int(v[0]), int(v[1])) for k, v in json.load(f).items()}
                 logger.debug("Loaded media cache from %s", self.cache_file)
             except (json.JSONDecodeError, OSError) as e:
                 logger.warning("Failed to load media cache %s: %s. Starting with empty cache.", self.cache_file, e)
@@ -40,14 +47,11 @@ class MediaCache:
 
     def get_dimensions(self, path: str) -> Optional[Tuple[int, int]]:
         """Returns (width, height) if found in cache, else None."""
-        # Use absolute path to ensure consistency
-        abs_path = os.path.abspath(path)
-        return self._cache.get(abs_path)
+        return self._cache.get(cache_key(path))
 
     def add_dimensions(self, path: str, width: int, height: int):
         """Adds dimensions to the cache and persists it."""
-        abs_path = os.path.abspath(path)
-        self._cache[abs_path] = (width, height)
+        self._cache[cache_key(path)] = (width, height)
 
     def clear(self):
         """Clears the cache."""
