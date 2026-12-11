@@ -1,5 +1,7 @@
 """Tiles slowing or stopping their strip's scroll (Tile.scroll_factor), and long videos doing so."""
 
+import itertools
+
 import pytest
 
 from src.TileVideo import TileVideo
@@ -10,10 +12,14 @@ WIDTH = 1000
 
 @pytest.fixture
 def Holding(tile_type):  # noqa: N802 (a class)
-    """A fake tile type whose instances hold the scroll by their `hold` attribute (1.0 = not at all)."""
+    """
+    A fake tile type whose instances hold the scroll by their `hold` attribute
+    (1.0 = not at all); 0.0 also stops the scroll, in the middle of the screen.
+    """
     Fake = tile_type("fake")
     Fake.hold = 1.0
     Fake.scroll_factor = lambda self, now: self.hold
+    Fake.stops_scroll = lambda self: self.hold == 0.0
     return Fake
 
 
@@ -22,14 +28,28 @@ def entering_tile(strip):
     return next(t for t in strip.tiles if t.x > 0 and t.right > WIDTH)
 
 
-def test_a_tile_stops_the_strip_once_fully_on_screen(Holding):
-    strip = make_strip([meta("a")])  # 100 px wide tiles
+def centre(tile):
+    return tile.x + tile.width / 2
+
+
+def scroll_until_stopped(strip, tile, dx=5.0, limit=1000):
+    """Scroll until the strip stands still; returns how far `tile` moved each frame."""
+    steps = []
+    for _ in range(limit):
+        before = tile.x
+        strip.scroll(dx)
+        if strip.speed_factor == 0.0:
+            return steps
+        steps.append(abs(tile.x - before))
+    raise AssertionError("the strip never stopped")
+
+
+def test_a_tile_stops_the_strip_in_the_middle(Holding):
+    strip = make_strip([meta("a")])  # 100 px wide tiles; no easing
     tile = entering_tile(strip)
     tile.hold = 0.0
-    for _ in range(100):
-        strip.scroll(5.0)
-    assert WIDTH - tile.width - 5.0 < tile.x <= WIDTH - tile.width  # stopped as soon as it was fully in
-    assert strip.speed_factor == 0.0
+    scroll_until_stopped(strip, tile)
+    assert centre(tile) == pytest.approx(WIDTH / 2)
     stopped_at = [t.x for t in strip.tiles]
     strip.scroll(5.0)
     assert [t.x for t in strip.tiles] == stopped_at
@@ -40,63 +60,67 @@ def test_a_tile_stops_the_strip_once_fully_on_screen(Holding):
     assert strip.speed_factor == 1.0
 
 
-def test_a_slowing_tile_scales_the_speed_until_it_leaves(Holding):
+def test_it_brakes_smoothly_into_the_middle(Holding):
+    strip = make_strip([meta("a")], ease=1.0)  # 60 frames from full speed to a stop
+    tile = entering_tile(strip)
+    tile.hold = 0.0
+    steps = scroll_until_stopped(strip, tile)
+    assert centre(tile) == pytest.approx(WIDTH / 2, abs=0.5)
+    braking = steps[next(i for i, step in enumerate(steps) if step < 5.0 - 1e-9):]
+    assert all(b <= a + 1e-9 for a, b in itertools.pairwise(braking)), "only slows down"
+    assert 55 <= len(braking) <= 65  # about the ease time
+    assert max(a - b for a, b in itertools.pairwise(braking)) < 0.2  # no sudden jolt
+
+
+def test_reversed_scroll_stops_in_the_middle_too(Holding):
+    strip = make_strip([meta("a")], ease=0.5)
+    strip.scroll(-5.0)  # fills the left buffer
+    tile = next(t for t in reversed(strip.tiles) if t.right <= 0)
+    tile.hold = 0.0
+    scroll_until_stopped(strip, tile, -5.0)
+    assert centre(tile) == pytest.approx(WIDTH / 2, abs=0.5)
+
+
+@pytest.mark.parametrize("width", [950, 1500])
+def test_wide_tiles_stop_in_the_middle(Holding, width):
+    strip = make_strip([meta("wide", width=width)], ease=1.0)
+    while len(strip.tiles) < 2 or strip.tiles[-1].x <= WIDTH:
+        strip.scroll(5.0)
+    tile = strip.tiles[-1]
+    tile.hold = 0.0
+    scroll_until_stopped(strip, tile)
+    assert centre(tile) == pytest.approx(WIDTH / 2, abs=0.5)
+
+
+def test_a_tile_that_stops_stopping_lets_the_strip_speed_up(Holding):
+    """e.g. a video that played through before it got to the middle."""
+    strip = make_strip([meta("a")], ease=1.0)
+    tile = entering_tile(strip)
+    tile.hold = 0.0
+    while strip.speed_factor > 0.5:
+        strip.scroll(5.0)
+    tile.hold = 1.0
+    factor = strip.speed_factor
+    for _ in range(80):
+        strip.scroll(5.0)
+    assert strip.speed_factor == 1.0 > factor and centre(tile) < WIDTH / 2
+
+
+def test_a_slowing_tile_scales_the_speed_from_the_middle_until_it_leaves(Holding):
     strip = make_strip([meta("a")])
     tile = entering_tile(strip)
-    tile.hold = 0.5
-    while tile.right > WIDTH:
+    tile.hold = 0.5  # slows, but doesn't stop: no braking
+    while centre(tile) > WIDTH / 2 + 0.5:
         strip.scroll(4.0)
+        assert strip.speed_factor == 1.0
     x = tile.x
     strip.scroll(4.0)
     assert tile.x == pytest.approx(x - 2.0)
     # It keeps holding until its centre leaves the screen, then the speed is back to normal
-    while tile.x + tile.width / 2 >= 0:
+    while centre(tile) >= 0:
         strip.scroll(4.0)
     strip.scroll(4.0)
     assert strip.speed_factor == 1.0
-
-
-def test_easing_to_a_stop_keeps_holding_while_the_centre_is_on_screen(Holding):
-    strip = make_strip([meta("wide", width=950)], ease=1.0)  # 60 frames from full speed to a stop
-    tile = entering_tile(strip)
-    tile.hold = 0.0
-    frames = 0
-    while strip.speed_factor > 0.0:
-        strip.scroll(5.0)
-        frames += 1
-    assert frames <= 61 + (WIDTH + 100) // 5  # time to come fully on screen, then the ease
-    # It slid partly off the left edge while slowing down, but kept the strip stopped
-    assert tile.x < 0 <= tile.x + tile.width / 2
-    x = tile.x
-    strip.scroll(5.0)
-    assert tile.x == x
-
-    tile.hold = 1.0
-    strip.scroll(5.0)
-    assert 0.0 < strip.speed_factor < 0.1  # speeds back up gradually
-
-
-def test_a_tile_wider_than_the_screen_holds_once_it_covers_it(Holding):
-    strip = make_strip([meta("huge", width=1500)])
-    while len(strip.tiles) < 2:  # the next one spawns once the first leaves room in the buffer
-        strip.scroll(5.0)
-    tile = entering_tile(strip)
-    tile.hold = 0.0
-    for _ in range(400):
-        strip.scroll(5.0)
-    assert tile.x <= 0 and tile.right >= WIDTH
-    assert strip.speed_factor == 0.0
-
-
-def test_reversed_scroll_holds_too(Holding):
-    strip = make_strip([meta("a")])
-    strip.scroll(-5.0)  # fills the left buffer
-    tile = next(t for t in reversed(strip.tiles) if t.right <= 0)
-    tile.hold = 0.0
-    for _ in range(100):
-        strip.scroll(-5.0)
-    assert 0 <= tile.x < 5.0
-    assert strip.speed_factor == 0.0
 
 
 # ----------------------------------------------------------------------
@@ -119,6 +143,7 @@ def video(monkeypatch):
 def test_a_long_video_stops_the_scroll_until_it_has_played(use_settings, video):
     use_settings({"tile video": {"stop scroll min length": 10, "stop scroll max seconds": 0}})
     v = video(30.0)
+    assert v.stops_scroll() and v._hold_started is None  # asking doesn't start the time limit
     assert v.scroll_factor(100.0) == 0.0
     assert v.scroll_factor(1000.0) == 0.0  # no time limit
     v.played_once = True
@@ -129,6 +154,7 @@ def test_a_long_video_stops_the_scroll_until_it_has_played(use_settings, video):
 def test_short_videos_dont_stop_the_scroll(use_settings, video, length):
     use_settings({"tile video": {"stop scroll min length": 10}})
     assert video(length).scroll_factor(0.0) == 1.0
+    assert not video(length).stops_scroll()
 
 
 def test_stopping_the_scroll_can_be_turned_off(use_settings, video):
@@ -143,3 +169,4 @@ def test_a_video_holds_the_scroll_at_most_max_seconds(use_settings, video):
     assert v.scroll_factor(159.0) == 0.0
     assert v.scroll_factor(160.0) == 1.0
     assert v.scroll_factor(161.0) == 1.0  # and it doesn't start holding again
+    assert not v.stops_scroll()

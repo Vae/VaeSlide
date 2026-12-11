@@ -154,8 +154,8 @@ class Settings(SettingsSection):
             # Hard cap on video tiles loaded at once, across all layers
             # (includes off-screen buffer tiles and pending swaps). -1 = no limit; 0 = no videos
             "max loaded videos": -1,
-            # A video at least this many seconds long stops its layer's scroll once it's fully
-            # on screen, until it has played through once. Negative = never stop the scroll
+            # A video at least this many seconds long stops its layer's scroll with the video in the middle
+            # of the screen, until it has played through once. Negative = never stop the scroll
             "stop scroll min length": 10.0,
             # Longest a video holds the scroll, in seconds, even if it hasn't finished. <= 0 = no limit
             "stop scroll max seconds": 300.0,

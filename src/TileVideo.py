@@ -255,17 +255,24 @@ class TileVideo(Tile):
         """The video's length, or 0 until the player knows it."""
         return self.player.duration() / 1000.0
 
-    def scroll_factor(self, now: float) -> float:
-        """Stop the scroll while a long video plays through for the first time (up to a time limit)."""
+    def stops_scroll(self) -> bool:
+        """True while it's a long video that hasn't played through once (nor held the scroll its longest)."""
         config = video_config()
         if self.played_once or self._hold_expired or config.stop_scroll_min_length < 0:
-            return 1.0
+            return False
         length = self.duration_seconds()
-        if length <= 0 or length < config.stop_scroll_min_length:
-            return 1.0  # short, or not loaded yet (then the strip asks again next frame)
+        # 0: not loaded yet (then the strip asks again next frame)
+        return length > 0 and length >= config.stop_scroll_min_length
+
+    def scroll_factor(self, now: float) -> float:
+        """Stop the scroll, in the middle of the screen, while a long video plays through for the first time (up to a time limit)."""
+        if not self.stops_scroll():
+            return 1.0
+        config = video_config()
         if self._hold_started is None:
             self._hold_started = now
-            logger.debug("Holding the scroll until this %.0f s video has played: %s", length, self._videoFilePath)
+            logger.debug("Holding the scroll until this %.0f s video has played: %s",
+                         self.duration_seconds(), self._videoFilePath)
         limit = config.stop_scroll_max_seconds
         if 0 < limit <= now - self._hold_started:
             self._hold_expired = True

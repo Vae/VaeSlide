@@ -17,7 +17,7 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
 - Any number of parallax layers, each with its own speed, height and vertical overlap
 - An endless strip on each layer that fills and culls tiles in either direction
 - The mouse wheel speeds up or slows down the layer under the cursor; slowing past zero reverses it
-- Tiles can slow down or stop their own layer: a long video stops it once it's fully on screen, until it has played through once. The layer eases to a stop and back up to speed
+- Tiles can slow down or stop their own layer: a long video stops it until it has played through once. The layer slows down as the video comes in, so it stops with the video in the middle of the screen, then speeds back up. A long video that swaps in already past the middle stops where it is
 - A global speed multiplier, plus adjustable gaps (or overlaps) between tiles
 - Smooth, time-based motion synced to the display's refresh, so scrolling is the same speed at any refresh rate
 

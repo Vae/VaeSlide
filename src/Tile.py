@@ -126,11 +126,20 @@ class Tile:
         """
         How fast this tile lets its strip scroll while it's on screen: 1.0 =
         normal speed, 0.0 = stopped, in between = slowed down. The strip asks
-        once the tile is fully on screen (or covers the screen, if it's wider),
-        and keeps asking while it holds the scroll and its centre is on
-        screen. The strip eases between speeds. `now` is time.monotonic().
+        once the tile's centre reaches the middle of the screen, and keeps
+        asking while it holds the scroll and its centre is on screen. The
+        strip eases between speeds; to stop with the tile in the middle, also
+        override stops_scroll. `now` is the strip's clock.
         """
         return 1.0
+
+    def stops_scroll(self) -> bool:
+        """
+        True while the tile will stop its strip (a scroll_factor of 0) once its
+        centre reaches the middle of the screen, so the strip slows down in time
+        to stop it there. Unlike scroll_factor, asking has no side effects.
+        """
+        return False
 
     def playback_length(self) -> float:
         """Seconds of media the tile plays through (a video's length), or 0 if none or not known yet."""

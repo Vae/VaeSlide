@@ -265,6 +265,8 @@ class HorizontalStrip:
         now = self._now(real)
         # Paused: ease to a stop. Swaps wait, and tiles see a stopped clock (but the kept one)
         self._ease_speed(0.0 if self.paused else self._hold_factor(now), frames)
+        if not self.paused and dx != 0 and frames > 0:
+            self._speed_factor = min(self._speed_factor, self._brake_factor(dx, frames))
         dx *= self._speed_factor
         for tile in self._tiles:
             tile.x -= dx
@@ -438,12 +440,17 @@ class HorizontalStrip:
         """Fraction of the requested speed the strip moves at (1.0 unless a tile holds it)."""
         return self._speed_factor
 
+    def _to_middle(self, tile: Tile) -> float:
+        """How far the tile's centre still has to go to the middle of the screen, in px; < 0 once past it."""
+        sign = 1.0 if self._direction > 0 else -1.0  # > 0: tiles move left
+        return (tile.x + tile.width / 2 - self._width / 2) * sign
+
     def _hold_factor(self, now: float) -> float:
         """
         The lowest scroll_factor among the tiles holding the scroll, 1.0 if none.
-        A tile starts holding once it is fully on screen (or covers the screen),
-        and keeps holding while its centre is on screen, so easing to a stop
-        can't push it out of the position where it started.
+        A tile starts holding once its centre reaches the middle of the screen
+        (where _brake_factor stops one that stops the scroll), and keeps holding
+        while its centre is on screen.
         """
         on_strip = set(map(id, self._tiles))
         candidates = [t for t in self._holders
@@ -452,9 +459,7 @@ class HorizontalStrip:
         for tile in self._tiles:
             if id(tile) in held:
                 continue
-            fully_on = tile.x >= 0 and tile.right <= self._width
-            covers = tile.x <= 0 and tile.right >= self._width
-            if fully_on or covers:
+            if self._to_middle(tile) <= self.MIDDLE_SLACK and 0.0 <= tile.x + tile.width / 2 <= self._width:
                 candidates.append(tile)
         factor = 1.0
         self._holders = []
@@ -464,6 +469,28 @@ class HorizontalStrip:
                 self._holders.append(tile)
                 factor = min(factor, tile_factor)
         return factor
+
+    MIDDLE_SLACK = 0.5  # px: a centre this close to the middle has reached it
+
+    def _brake_factor(self, dx: float, frames: float) -> float:
+        """
+        The fastest the strip may go, as a fraction of `dx`, so that the next
+        tile that stops the scroll (Tile.stops_scroll) comes to rest with its
+        centre in the middle of the screen. It slows down as hard as easing
+        does ("scroll ease seconds" from full speed to a stop), starting just
+        in time, and never passes the middle.
+        """
+        distances = [d for d in map(self._to_middle, (t for t in self._tiles if t.stops_scroll()))
+                     if d >= -self.MIDDLE_SLACK]
+        if not distances:
+            return 1.0
+        distance = max(0.0, min(distances))
+        step = abs(dx)
+        factor = distance / step  # not past the middle this step
+        if self._ease_frames > 0:
+            # Constant deceleration from full speed to 0 over ease_frames covers step / frames * ease_frames / 2 px
+            factor = min(factor, math.sqrt(2.0 * distance * frames / (step * self._ease_frames)))
+        return min(1.0, factor)
 
     def _ease_speed(self, target: float, frames: float) -> None:
         """Move the speed factor linearly toward `target`; a full 0..1 change takes scroll_ease_seconds."""
