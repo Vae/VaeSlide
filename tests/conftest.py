@@ -9,12 +9,14 @@ runs on the desktop platform instead and fails them if GL is missing.
 
 import json
 import os
+from concurrent.futures import Future
 from typing import ClassVar
 
 import pytest
 from PySide6.QtWidgets import QApplication
 
 import src.Settings as settings_module
+import src.TransitionWetPlate as wet_plate_module
 from src.Settings import Settings, reset_config_caches
 from src.Tile import Tile
 from src.TileTypes import TILE_TYPES
@@ -96,6 +98,24 @@ def use_settings(tmp_path, monkeypatch):
 def reset_video_count(monkeypatch):
     """TileVideo.active_count is process-wide; start every test at 0."""
     monkeypatch.setattr(TileVideo, "active_count", 0)
+
+
+class InlineWorkers:
+    """Stands in for a ThreadPoolExecutor: runs each job as it's submitted, so tests don't wait on threads."""
+
+    def submit(self, fn, *args, **kwargs) -> Future:
+        future: Future = Future()
+        try:
+            future.set_result(fn(*args, **kwargs))
+        except Exception as e:  # handed over like a real worker's
+            future.set_exception(e)
+        return future
+
+
+@pytest.fixture(autouse=True)
+def inline_workers(monkeypatch):
+    """The wet plate's worker thread runs its jobs at once: fake clocks then see it ready straight away."""
+    monkeypatch.setattr(wet_plate_module, "_workers", InlineWorkers())
 
 
 @pytest.fixture

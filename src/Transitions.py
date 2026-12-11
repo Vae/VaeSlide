@@ -77,6 +77,18 @@ class Transition:
         """How long this transition runs, given the "seconds" setting. Override to run longer or shorter."""
         return seconds
 
+    def prepare(self, width: int, height: int) -> None:
+        """
+        Called when the swap is requested (plan()), while the new tile loads:
+        start slow set-up for a width x height rectangle here, on another
+        thread, so the first frame doesn't wait for it. Optional: a transition
+        that was never prepared still works.
+        """
+
+    def ready(self) -> bool:
+        """False while prepare()'s work is still running: the transition then waits, showing the old tile."""
+        return True
+
     def release(self) -> None:
         """Called once when the transition ends; free per-swap resources (e.g. GL textures) here."""
 
@@ -214,6 +226,18 @@ def shader_programs() -> List[GLShaders.ProgramSpec]:
     return [cls.program_spec() for cls in kinds if issubclass(cls, ShaderTransition)]
 
 
+def plan(new: Tile, width: float, height: float) -> None:
+    """
+    Choose the transition for a replacement tile as soon as it's requested, and
+    let it prepare for a width x height rectangle (the one it will draw in)
+    while the tile loads. begin() then runs it.
+    """
+    effect = new_transition()
+    if effect is not None:
+        effect.prepare(max(1, int(width)), max(1, int(height)))
+    new.planned_transition = effect
+
+
 def new_transition() -> Optional[Transition]:
     """A transition for one swap, following the settings; None means swap instantly."""
     cfg = transition_config()
@@ -241,6 +265,10 @@ class ActiveTransition:
         """Advance to `now`. Returns True once the transition has finished."""
         # The old tile has left the strip, so its animated shaders are ticked from here
         TileShaders.tick(self.old, now, centre_on_screen=True)
+        if not self.effect.ready():
+            self.start = now  # it starts once ready: its first frames aren't skipped
+            self.progress = 0.0
+            return False
         self.progress = 1.0 if self.duration <= 0 else min(1.0, max(0.0, (now - self.start) / self.duration))
         return self.progress >= 1.0
 
@@ -258,14 +286,23 @@ class ActiveTransition:
             # The old tile rides along with the new one as it scrolls
             self.old.x = new.x
             old = self.old if self.old.width == new.width else cast(Tile, SlotView(self.old, rect, rect))
-            self.effect.draw(painter, old, new, self.progress)
+            self._draw_effect(painter, old, new)
             return
         painter.save()
         painter.translate(slot.x(), 0.0)
         painter.scale(slot.width() / rect.width(), 1.0)
         painter.translate(-rect.x(), 0.0)
-        self.effect.draw(painter, cast(Tile, SlotView(self.old, rect, slot)), cast(Tile, SlotView(new, rect, slot)),
-                         self.progress)
+        self._draw_effect(painter, cast(Tile, SlotView(self.old, rect, slot)), cast(Tile, SlotView(new, rect, slot)))
+        painter.restore()
+
+    def _draw_effect(self, painter: QPainter, old: Tile, new: Tile) -> None:
+        if self.effect.ready():
+            self.effect.draw(painter, old, new, self.progress)
+            return
+        # Still preparing: the old tile stays as it is, in the new tile's rectangle
+        painter.save()
+        painter.setClipRect(tile_rect(new), Qt.ClipOperation.IntersectClip)
+        old.paint(painter)
         painter.restore()
 
 
@@ -336,7 +373,8 @@ def begin(new: Tile, old: Tile, now: float, keep_overlays: bool = True) -> None:
     if keep_overlays:
         TileShaders.carry_overlays(old, new)
     finish(old)  # `old` may itself still be mid-transition
-    effect = new_transition()
+    # Chosen when the swap was requested (plan), or now
+    effect, new.planned_transition = new.planned_transition or new_transition(), None
     if effect is None:
         _discard(old)
         return
@@ -360,6 +398,9 @@ def release(tile: Tile) -> None:
 
 def _discard(tile: Tile) -> None:
     with timed("discard tile", tile.describe):
+        if tile.planned_transition is not None:  # a replacement dropped before it took over
+            tile.planned_transition.release()
+            tile.planned_transition = None
         TileShaders.release(tile)
         tile.removed()
 

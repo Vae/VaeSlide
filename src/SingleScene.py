@@ -272,6 +272,8 @@ class SingleScene:
             return False
         TileShaders.assign(tile)
         self._request_detail(tile)
+        if self.tile is not None:  # a transition from it: drawn on StageViews of the whole screen
+            Transitions.plan(tile, self._width, self._height)
         self.pending = tile
         self._rolling_back = False
         self._requested_at = now

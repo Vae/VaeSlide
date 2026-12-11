@@ -45,7 +45,8 @@ def by_x(strip):
 
 
 def test_swap_after_random_delay_in_range(tile_type, clock, use_settings):
-    use_settings({"tile transition": {"seconds": 1.0, "blocks seconds": 0}})  # every transition takes 1 s
+    use_settings({"tile transition": {"seconds": 1.0, "blocks seconds": 0, "wet plate seconds": 0,
+                                        "channel change seconds": 0}})  # every transition takes 1 s
     tile_type("fake")
     random.seed(5)
     strip = make_strip(square_metas(), swap=(2.0, 4.0), margin=MARGIN)

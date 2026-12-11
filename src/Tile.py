@@ -9,7 +9,7 @@ if TYPE_CHECKING:
     from src.AssetLoader import AssetLoader
     from src.MediaHistory import MediaHistory
     from src.TileShaders import TileShader
-    from src.Transitions import ActiveTransition
+    from src.Transitions import ActiveTransition, Transition
 
 
 @dataclass(eq=False)  # compared and hashed by identity, so it can key per-strip weight tables
@@ -65,6 +65,9 @@ class Tile:
         self.load_failed = False
         # Set while this tile is transitioning in over the tile it replaced (src/Transitions.py)
         self.transition: Optional["ActiveTransition"] = None
+        # The transition chosen when this tile was requested as a replacement, preparing while it
+        # loads (Transitions.plan); begin() runs it. None = none chosen yet
+        self.planned_transition: Optional["Transition"] = None
         # GPU effects drawn over this tile, in order (src/TileShaders.py); assigned by the strip
         self.shaders: List["TileShader"] = []
         # Seconds this tile's clock runs ahead of its strip's, from running while the strip was

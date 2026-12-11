@@ -2,6 +2,7 @@
 
 import itertools
 import time
+from concurrent.futures import Future
 import random
 import types
 
@@ -11,6 +12,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QTransform
 
 import src.HorizontalStrip as strip_module
+import src.TransitionWetPlate as wet_plate_module
 from src import Transitions
 from src.GLDrawing import PaintState
 from src.TransitionBlocks import BlocksTransition, blocks_config, plan_stack
@@ -705,3 +707,105 @@ def test_a_spinning_tile_s_clip_is_read_quickly_and_whole(qapp, angle):
     assert state.clip is not None
     box = state.clip.boundingRect()
     assert (box.top(), box.height()) == (312, 384) and 733 <= box.left() <= 734 and 255 <= box.width() <= 257
+
+
+# ----------------------------------------------------------------------
+# Preparing while the new tile loads (Transitions.plan, Transition.prepare)
+# ----------------------------------------------------------------------
+class HeldWorkers:
+    """Stands in for the wet plate's worker thread: jobs wait until run_all()."""
+
+    def __init__(self):
+        self.jobs = []
+
+    def submit(self, fn, *args):
+        future = Future()
+        self.jobs.append((future, fn, args))
+        return future
+
+    def run_all(self):
+        for future, fn, args in self.jobs:
+            if future.set_running_or_notify_cancel():
+                future.set_result(fn(*args))
+        self.jobs.clear()
+
+
+@pytest.fixture
+def held(monkeypatch):
+    workers = HeldWorkers()
+    monkeypatch.setattr(wet_plate_module, "_workers", workers)
+    return workers
+
+
+def test_a_wet_plate_is_made_on_the_worker_when_the_swap_is_requested(qapp, solid_type, held, use_settings):
+    use_settings({"tile transition": {"type": "wet plate"}})
+    old, new = pair(solid_type, 160, 90)
+    Transitions.plan(new, new.width, new.height)
+    effect = new.planned_transition
+    assert isinstance(effect, WetPlateTransition) and len(held.jobs) == 1 and not effect.ready()
+    held.run_all()
+    assert effect.ready()
+    Transitions.begin(new, old, 0.0)
+    assert new.transition.effect is effect and new.planned_transition is None  # the planned one runs
+    assert effect.fields_for(160, 90)[0].shape == (90, 160)
+
+
+def test_a_transition_waits_for_its_preparation_showing_the_old_tile(qapp, solid_type, held, use_settings):
+    use_settings({"tile transition": {"type": "wet plate", "wet plate seconds": 2.0}})
+    old, new = pair(solid_type, 160, 90)
+    Transitions.plan(new, new.width, new.height)
+    Transitions.begin(new, old, 10.0)
+    active = new.transition
+    assert not active.update(10.5) and active.progress == 0.0
+    image = QImage(160, 90, QImage.Format.Format_ARGB32)
+    image.fill(QColor("black"))
+    painter = QPainter(image)
+    active.draw(painter, new)
+    painter.end()
+    assert image.pixelColor(80, 45) == OLD_COLOR and len(held.jobs) == 1  # drawn without making it here
+    held.run_all()
+    active.update(11.0)  # ready: it runs from the last frame it waited on, so nothing is skipped
+    assert active.progress == pytest.approx(0.25)
+    assert active.update(12.5) and active.progress == 1.0
+
+
+def test_a_dropped_replacement_releases_its_planned_transition(qapp, solid_type, held, use_settings):
+    use_settings({"tile transition": {"type": "wet plate"}})
+    _, new = pair(solid_type, 160, 90)
+    Transitions.plan(new, new.width, new.height)
+    future = held.jobs[0][0]
+    Transitions.release(new)
+    assert new.planned_transition is None and future.cancelled()
+    held.run_all()  # a cancelled job never runs
+
+
+def test_swaps_on_a_strip_plan_their_transition_at_the_new_tile_s_size(tile_type, clock, held, use_settings):
+    use_settings({"tile transition": {"type": "wet plate"}})
+    Fake = tile_type("fake")
+    Fake.start_ready = False
+    strip = make_strip([meta(f"m{i}", 100, 100) for i in range(6)], swap=(1.0, 1.0), margin=0.0)
+    strip.scroll(0.0)
+    for tile in strip.tiles:
+        tile.ready = True
+    clock.now = 2.0
+    strip.scroll(0.0)
+    pending = list(strip.swapper.pending.values())
+    assert pending and all(isinstance(t.planned_transition, WetPlateTransition) for t in pending)
+    assert len(held.jobs) == len(pending) and all(args == (100, 100) for _, _, args in held.jobs)
+
+
+def test_the_plate_is_made_off_the_gui_thread(qapp, monkeypatch, use_settings):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    workers = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wet plate")
+    monkeypatch.setattr(wet_plate_module, "_workers", workers)
+    effect = WetPlateTransition(rng=random.Random(1))
+    threads = []
+    make = effect._make_fields
+    monkeypatch.setattr(effect, "_make_fields", lambda fw, fh: (threads.append(threading.current_thread()), make(fw, fh))[1])
+    effect.prepare(160, 90)
+    assert effect._making is not None
+    effect._making.result(timeout=10)
+    assert effect.ready() and threads == [threads[0]] and threads[0] is not threading.main_thread()
+    assert effect.fields_for(160, 90)[0].shape == (90, 160) and len(threads) == 1  # not made again
+    workers.shutdown()

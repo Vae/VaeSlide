@@ -9,13 +9,18 @@ corner, following the same wavering edge.
 
 Per swap, two fields are made with numpy at up to MAX_FIELD_SIZE px:
 `pour` (when the liquid reaches each pixel, 0..1) and `flaws` (how much
-each pixel is spoiled, 0..1). On OpenGL they are float textures for the
+each pixel is spoiled, 0..1). They take up to about 100 ms, so prepare()
+makes them on a worker thread while the new tile loads (numpy lets the GUI
+thread run meanwhile); a transition that wasn't prepared makes them on its
+first draw. On OpenGL they are float textures for the
 shader (transition/wet_plate.glsl); elsewhere draw_fallback computes the
 same formula with numpy.
 """
 
+import logging
 import math
 import random
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
@@ -25,10 +30,17 @@ from PySide6.QtGui import QImage, QPainter
 
 from src import GLContext, GLDrawing, GLShaders
 from src.Settings import get_settings, section_config
-from src.Stopwatch import timed
+from src.Stopwatch import background, timed
 from src.Tile import Tile
 from src.TransitionMask import equalize, grid, value_noise
 from src.Transitions import SETTINGS_SECTION, ShaderTransition, tile_rect
+
+logger = logging.getLogger(__name__)
+
+# One worker: the plates of swaps requested together are made one after another
+_workers = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wet plate")
+
+Fields = Tuple[np.ndarray, np.ndarray]  # (pour, flaws)
 
 # The phases, as fractions of the progress. wet_plate.glsl has the same constants.
 COAT_END = 0.2     # the collodion has covered the old tile by here
@@ -172,7 +184,8 @@ class WetPlateTransition(ShaderTransition):
         super().__init__()
         self._rng = rng or random.Random()
         self.flaws = wet_plate_config().flaws if flaws is None else flaws
-        self._fields: Optional[Tuple[np.ndarray, np.ndarray]] = None  # (pour, flaws), built on first draw
+        self._fields: Optional[Fields] = None  # (pour, flaws), made by prepare() or on the first draw
+        self._making: Optional[Future] = None  # prepare()'s, until fields_for() takes its result
         self._textures = None  # their GL textures, made on the first GL draw
         self._textures_of = None
 
@@ -185,15 +198,36 @@ class WetPlateTransition(ShaderTransition):
         scale = min(1.0, cls.MAX_FIELD_SIZE / max(w, h, 1))
         return max(1, round(w * scale)), max(1, round(h * scale))
 
-    def fields_for(self, w: int, h: int) -> Tuple[np.ndarray, np.ndarray]:
+    def prepare(self, width: int, height: int) -> None:
+        """Start making the fields for a width x height tile on the worker thread."""
+        if self._making is None and self._fields is None:
+            self._making = _workers.submit(self._make_in_background, *self.field_size(width, height))
+
+    def ready(self) -> bool:
+        return self._making is None or self._making.done()
+
+    def _make_in_background(self, fw: int, fh: int) -> Fields:
+        with background("make plate", f"{fw}x{fh}"):
+            return self._make_fields(fw, fh)
+
+    def _make_fields(self, fw: int, fh: int) -> Fields:
+        origin = pour_origin(fw, fh, self._rng)
+        pour = pour_field(fw, fh, origin, self._rng)
+        flaws = flaw_field(fw, fh, origin, self._rng) * np.float32(self.flaws)
+        return pour, flaws
+
+    def fields_for(self, w: int, h: int) -> Fields:
         """(pour, flaws) for a w x h tile, at field_size(); flaws already scaled by the setting."""
         fw, fh = self.field_size(w, h)
+        if self._making is not None:
+            making, self._making = self._making, None
+            try:
+                self._fields = making.result()  # at once, unless drawn before ready() (then it waits)
+            except Exception:  # made again below, on this thread
+                logger.exception("Making a wet plate on the worker thread failed")
         if self._fields is None or self._fields[0].shape != (fh, fw):
             with timed("make plate", f"{fw}x{fh}"):
-                origin = pour_origin(fw, fh, self._rng)
-                pour = pour_field(fw, fh, origin, self._rng)
-                flaws = flaw_field(fw, fh, origin, self._rng) * np.float32(self.flaws)
-            self._fields = (pour, flaws)
+                self._fields = self._make_fields(fw, fh)
         return self._fields
 
     # --- OpenGL ---
@@ -218,6 +252,9 @@ class WetPlateTransition(ShaderTransition):
     def release(self) -> None:
         super().release()
         self._delete_textures()
+        if self._making is not None:
+            self._making.cancel()  # not started yet: never made. Already running: it finishes unused
+            self._making = None
 
     # --- QPainter ---
     def draw_fallback(self, painter: QPainter, old: Tile, new: Tile, progress: float) -> None:

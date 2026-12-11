@@ -102,6 +102,7 @@ class TileSwapper:
         new_tile = self._create_tile(meta_tile, tile.x)
         if new_tile is None:
             return False
+        Transitions.plan(new_tile, new_tile.width, new_tile.height)
         new_tile.history = base.history[:-1]
         self._drop(tile)  # a swap on its way, or a rollback this one goes past
         self.pending[tile] = new_tile
@@ -163,6 +164,7 @@ class TileSwapper:
             return
         new_tile = self._create_tile(new_meta, tile.x)
         if new_tile is not None:
+            Transitions.plan(new_tile, new_tile.width, new_tile.height)
             new_tile.history = self._history_after(tile)
             self.pending[tile] = new_tile
 
