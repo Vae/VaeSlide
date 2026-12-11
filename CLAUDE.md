@@ -14,7 +14,7 @@ VaeSlide / VaeScroll: a scrolling screensaver written in Python with PySide6. Im
 
 - Run from the repo root as a module: every import is written `from src.X import ...`.
 - `requirements.txt` pins only direct imports. It uses `PySide6-Essentials` and `PySide6-Addons`, not the `PySide6` meta-package, which would add the unused QtWebEngine and QtPdf. When importing a new Qt module, check which wheel ships it. `requirements-dev.txt` adds pytest, ruff and pyright.
-- Personal config is gitignored: `assets.json` (start from `assets.example.json`) and `settings.json`, which `main()` writes with every default when it's missing (`Settings.write_default_settings()`; nothing else writes it). `.media_cache.json` and `crash.log` are generated, plus `VaeSlide.log` in a build. They all live in `AppPaths.app_dir()`: the repo root from source, next to the exe in a build. Look them up with `app_file()`, never relative to `__file__`. Shipped files such as the shaders stay next to the code.
+- Personal config is gitignored: `assets.json` (start from `assets.example.json`) and `settings.json`, which `main()` writes with every default when it's missing (`Settings.write_default_settings()`; nothing else writes it). `.media_cache.json`, `.media_history.txt` and `crash.log` are generated, plus `VaeSlide.log` in a build. They all live in `AppPaths.app_dir()`: the repo root from source, next to the exe in a build. Look them up with `app_file()`, never relative to `__file__`. Shipped files such as the shaders stay next to the code.
 
 ## Checks and CI
 
@@ -80,6 +80,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 | `Tile.py`, `TileTypes.py` | `MetaTile` (an asset), `Tile` (a placed instance), `TileContext` (shared services), and the `TILE_TYPES` registry. |
 | `TileImage.py`, `TileVideo.py`, `TileMaze.py` + `MazeGenerators.py`, `Tile3DPipes.py` | The tile types, each with its scanner. |
 | `AssetScanner.py` | Scanner base class, `read_asset_sources()` for assets.json, and `list_media_files()` (depth-limited, skips dot-folders and the archive folder). |
+| `MediaHistory.py` | `.media_history.txt`: every asset shown, one per line, for working out weights later. `HorizontalStrip.scroll` records a tile once it's on screen and ready (`Tile.recorded`), `SingleScene` when a tile takes over. Only through `TileContext.history`, which `main()` passes to the widget: widgets and strips made in tests record nothing. |
 | `AssetLoader.py`, `ImageCache.py`, `MediaCache.py` | Background image loading, the full-resolution image cache, and the persisted dimensions cache. |
 | `Settings.py` | `get_settings()`, sections, `@section_config`. |
 | `AppPaths.py` | `app_dir()` and `app_file()`: where the user's files are (see Running). |

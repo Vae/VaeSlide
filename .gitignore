@@ -4,6 +4,7 @@ dist
 .idea
 .git
 .media_cache.json
+.media_history.txt
 assets
 *.log
 *.log.[0-9]*

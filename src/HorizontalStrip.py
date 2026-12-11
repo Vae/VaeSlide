@@ -274,10 +274,15 @@ class HorizontalStrip:
             self._move_neighbours(frames)
         with timed("cull and fill"):
             self.cull_and_fill()
+        history = self._ctx.history
         for tile in self._tiles:
             tile_now = self._tile_time(tile, now, real)
+            visible = tile.right > 0 and tile.x < self._width
             with timed("animate tile", tile.describe):
-                tile.tick(tile_now, tile.right > 0 and tile.x < self._width)
+                tile.tick(tile_now, visible)
+            if history is not None and visible and not tile.recorded and tile.is_ready():
+                tile.recorded = True  # shown: in the media history
+                history.record(tile.meta_tile)
             TileShaders.tick(tile, tile_now, 0.0 <= tile.x + tile.width / 2 <= self._width)
         if not self.paused:
             with timed("swap tiles"):

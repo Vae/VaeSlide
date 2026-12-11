@@ -20,7 +20,8 @@ if ($productVersion -ne $version) { throw "VaeSlide.exe's file properties say ve
 
 # A windowed app: no console output, so the log file is what there is to check
 $log = Join-Path $Dist "VaeSlide.log"
-$generated = @("$log*", (Join-Path $Dist "crash.log"), (Join-Path $Dist ".media_cache.json"))
+$generated = @("$log*", (Join-Path $Dist "crash.log"), (Join-Path $Dist ".media_cache.json"),
+               (Join-Path $Dist ".media_history.txt"))
 # The app writes a settings.json if there isn't one; keep one that was already there
 $settings = Join-Path $Dist "settings.json"
 $hadSettings = Test-Path $settings

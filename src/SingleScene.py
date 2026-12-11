@@ -303,6 +303,9 @@ class SingleScene:
         self._rolling_back = False
         self.tile = new
         self._shown_since = None
+        if self._ctx.history is not None:
+            new.recorded = True
+            self._ctx.history.record(new.meta_tile)
         if old is not None:
             # An overlay stays with its picture: this one's rectangle has nothing to do with the last one's
             Transitions.begin(new, old, now, keep_overlays=False)

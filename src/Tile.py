@@ -7,6 +7,7 @@ from src import TileShaders
 
 if TYPE_CHECKING:
     from src.AssetLoader import AssetLoader
+    from src.MediaHistory import MediaHistory
     from src.TileShaders import TileShader
     from src.Transitions import ActiveTransition
 
@@ -32,6 +33,7 @@ class TileContext:
     """Shared services handed to every tile constructor by its strip."""
     asset_loader: Optional["AssetLoader"] = None  # background image loading (TileImage)
     gpu: bool = False  # painting with OpenGL, so tile shaders run and can need larger content (detail_scale)
+    history: Optional["MediaHistory"] = None  # records every asset shown (.media_history.txt); None = not recorded
 
 
 class Tile:
@@ -67,6 +69,8 @@ class Tile:
         # The assets this tile's place showed before it, oldest first: a swap hands it on with the old
         # asset added, and rolling back (the minus key) goes to the last one (see TileSwapper)
         self.history: List[MetaTile] = []
+        # Set once the tile has been shown and its asset added to the media history (MediaHistory.py)
+        self.recorded = False
 
     def describe(self) -> str:
         """One-line description, logged when the tile is left-clicked."""

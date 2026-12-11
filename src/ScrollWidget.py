@@ -20,6 +20,7 @@ from src.FrameClock import REFERENCE_FPS, FrameClock
 from src.FrameStats import FrameStats
 from src.GlobalEffects import GlobalEffects
 from src.ImageCache import ImageCache
+from src.MediaHistory import MediaHistory
 from src.ScrollLayer import LayerConfig, ScrollLayer, layer_heights, parse_layer_configs
 from src.Settings import SettingsError, get_settings
 from src.SingleScene import SingleScene
@@ -74,7 +75,7 @@ class ScrollWidgetMixin(_MixinBase):
 
     def __init__(self, fullscreen: bool, speed_scale: Optional[float] = None,
                  layers: Optional[List[LayerConfig]] = None, frame_stats: bool = False,
-                 mode: Optional[str] = None):
+                 mode: Optional[str] = None, media_history: Optional[MediaHistory] = None):
         super().__init__()
         self._frame_stats = FrameStats(self.RENDERER) if frame_stats else None
 
@@ -94,7 +95,8 @@ class ScrollWidgetMixin(_MixinBase):
         app.aboutToQuit.connect(self._on_about_to_quit)
 
         # Gap and swap settings come from strip_config() in HorizontalStrip.py
-        tile_ctx = TileContext(asset_loader=self._asset_loader, gpu=self.RENDERER == "opengl")
+        # media_history: main() passes one, so tests never write to the user's .media_history.txt
+        tile_ctx = TileContext(asset_loader=self._asset_loader, gpu=self.RENDERER == "opengl", history=media_history)
         # Single mode's scene, in place of the layers; None in layers mode
         self._single = SingleScene(tile_ctx) if (mode or load_mode()) == "single" else None
         self._layers: List[ScrollLayer] = [] if self._single is not None else [

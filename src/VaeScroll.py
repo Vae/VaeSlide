@@ -34,6 +34,7 @@ from src.AppPaths import app_file, is_frozen
 from src.AssetLibrary import DEFAULT_MEDIA_CACHE_PATH, load_asset_pools
 from src.AssetScanner import read_asset_sources
 from src.MediaCache import MediaCache
+from src.MediaHistory import MediaHistory
 from src.ScrollWidget import MODES, EndlessScrollWidget, ScrollWidgetMixin
 from src.ScrollWidgetGL import GLEndlessScrollWidget, opengl_available
 from src.Settings import SettingsError, get_settings, write_default_settings
@@ -100,7 +101,7 @@ def main() -> None:
 
     try:
         widget = create_widget(args.renderer, fullscreen=not args.window, speed_scale=args.speed,
-                               frame_stats=args.frame_stats, mode=args.mode)
+                               frame_stats=args.frame_stats, mode=args.mode, media_history=MediaHistory())
     except SettingsError as e:
         for line in str(e).splitlines():
             logger.error("%s", line)
