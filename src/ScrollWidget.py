@@ -30,7 +30,7 @@ from src.TileTypes import TILE_TYPES
 
 logger = logging.getLogger(__name__)
 
-MODES = ("scrolling", "single")  # the "mode" setting
+MODES = ("layers", "single")  # the "mode" setting
 
 
 def load_mode() -> str:
@@ -95,7 +95,7 @@ class ScrollWidgetMixin(_MixinBase):
 
         # Gap and swap settings come from strip_config() in HorizontalStrip.py
         tile_ctx = TileContext(asset_loader=self._asset_loader, gpu=self.RENDERER == "opengl")
-        # Single mode's scene, in place of the layers; None in scrolling mode
+        # Single mode's scene, in place of the layers; None in layers mode
         self._single = SingleScene(tile_ctx) if (mode or load_mode()) == "single" else None
         self._layers: List[ScrollLayer] = [] if self._single is not None else [
             ScrollLayer(cfg, tile_ctx) for cfg in (layers or load_layer_configs())

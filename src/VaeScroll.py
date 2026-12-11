@@ -68,7 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--window", action="store_true",
                         help="Run in a 1280x720 window instead of fullscreen across every monitor")
     parser.add_argument("--mode", choices=MODES, default=None,
-                        help="Override \"mode\" from settings.json: scrolling layers, or a single tile at a time")
+                        help="Override \"mode\" from settings.json: \"layers\" scroll, \"single\" shows one tile at a time")
     parser.add_argument("--speed", type=float, default=None,
                         help="Override \"global speed\" from settings.json (multiplier on every layer's speed)")
     parser.add_argument("--renderer", choices=("opengl", "raster"), default=None,

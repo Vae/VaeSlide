@@ -86,8 +86,8 @@ class Settings(SettingsSection):
     """
 
     DEFAULTS: ClassVar[dict[str, Any]] = {
-        # "scrolling": the layers below. "single": one tile at a time, filling the screen ("single mode" section)
-        "mode": "scrolling",
+        # "layers": the scrolling layers below. "single": one tile at a time, filling the screen ("single mode" section)
+        "mode": "layers",
         # An invalid "mode", "layers", "pool" or "types" stops the app with a logged error, rather than
         # fall back to showing something else; other invalid values fall back to their defaults
         "archive on middle click": True,

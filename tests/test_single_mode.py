@@ -105,11 +105,11 @@ def test_main_exits_on_invalid_settings(qapp, use_settings, monkeypatch, caplog,
 
 
 def test_an_invalid_mode_stops(use_settings):
-    assert ScrollWidget.load_mode() == "scrolling"
+    assert ScrollWidget.load_mode() == "layers"
     use_settings({"mode": "single"})
     assert ScrollWidget.load_mode() == "single"
     use_settings({"mode": ["single"]})
-    with pytest.raises(SettingsError, match="Setting \"mode\" must be one of 'scrolling', 'single', got \\['single'\\]"):
+    with pytest.raises(SettingsError, match="Setting \"mode\" must be one of 'layers', 'single', got \\['single'\\]"):
         ScrollWidget.load_mode()
 
 
@@ -369,7 +369,7 @@ def test_a_failing_tile_is_replaced(widget, clock, caplog):
 
 def test_the_command_line_overrides_the_mode(qapp, use_settings):
     use_settings({"mode": "single"})
-    w = VaeScroll.create_widget("raster", fullscreen=False, mode="scrolling")
+    w = VaeScroll.create_widget("raster", fullscreen=False, mode="layers")
     try:
         assert w._single is None and w._layers
     finally:

@@ -22,7 +22,7 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
 - Smooth, time-based motion synced to the display's refresh, so scrolling is the same speed at any refresh rate
 
 ### Single mode
-- With `"mode": "single"` (or `--mode single`), one tile at a time is shown as large as fits on the screen, on black, instead of scrolling layers
+- With `"mode": "single"` (or `--mode single`), one tile at a time is shown as large as fits on the screen, on black, instead of the scrolling layers of the default `"mode": "layers"`
 - It changes to another asset of any shape every so often, through the same transitions, shaders and global effects. Videos play through once first, and mazes and pipes finish
 
 ### Tiles
@@ -151,7 +151,7 @@ Run from the repo root as a module. It covers every monitor; use `--window` for 
 | Option | Effect |
 |---|---|
 | `--speed <multiplier>` | Overrides `"global speed"` |
-| `--mode scrolling\|single` | Overrides `"mode"` |
+| `--mode layers\|single` | Overrides `"mode"` |
 | `--renderer opengl\|raster` | Overrides `"renderer"` |
 | `--frame-stats` | Logs fps and paint time every 5 seconds |
 | `--window` | Runs in a window instead of fullscreen |
