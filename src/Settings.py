@@ -95,6 +95,7 @@ class Settings(SettingsSection):
         "global speed": 1.0,  # multiplier applied to every layer's speed
         "tile gap": -1,       # px between tiles (0 = seamless, negative = overlap)
         "wheel speed step": 0.25,  # px/frame added or removed per mouse wheel notch
+        "hide cursor seconds": 8.0,  # the mouse cursor is hidden after this long without moving; 0 = never
         # [min, max] on-screen seconds before a tile swaps to an asset of a similar aspect ratio.
         # Each tile picks a random time in this range (fractions allowed); max <= 0 disables
         "tile swap seconds": [8.0, 12.0],

@@ -293,3 +293,40 @@ def test_minus_rolls_back_the_tile_under_the_cursor_and_never_quits(exits, proce
         monkeypatch.setattr(w, "_cursor_position", lambda where=where: where)
         w.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Minus, modifiers))
     assert called == [tile] and reasons() == []
+
+
+# ----------------------------------------------------------------------
+# Hiding the cursor
+# ----------------------------------------------------------------------
+def move_mouse(w, x, y):
+    position = QPointF(x, y)
+    w.mouseMoveEvent(QMouseEvent(QEvent.Type.MouseMove, position, w.mapToGlobal(position), Qt.MouseButton.NoButton,
+                                 Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+
+
+def test_the_cursor_hides_when_the_mouse_stands_still(widget):
+    shape = lambda: widget.cursor().shape()  # noqa: E731
+    assert widget._cursor_timer.isActive() and widget._cursor_timer.interval() == 8000
+    assert shape() == Qt.CursorShape.ArrowCursor
+    widget._cursor_timer.timeout.emit()  # 8 s later
+    assert shape() == Qt.CursorShape.BlankCursor
+    move_mouse(widget, 10, 10)
+    assert shape() == Qt.CursorShape.ArrowCursor and widget._cursor_timer.isActive()
+    widget._cursor_timer.timeout.emit()
+    move_mouse(widget, 10, 10)  # not a move: still hidden
+    assert shape() == Qt.CursorShape.BlankCursor
+    move_mouse(widget, 11, 10)
+    assert shape() == Qt.CursorShape.ArrowCursor
+
+
+@pytest.mark.parametrize("seconds", [0, -1])
+def test_the_cursor_can_stay(qapp, use_settings, seconds):
+    use_settings({"hide cursor seconds": seconds})
+    w = EndlessScrollWidget(fullscreen=False, layers=[LayerConfig(speed=1.0)])
+    try:
+        w._timer.stop()
+        move_mouse(w, 10, 10)
+        assert not w._cursor_timer.isActive()
+    finally:
+        w._asset_loader.shutdown()
+        w.close()

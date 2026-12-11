@@ -123,6 +123,14 @@ class ScrollWidgetMixin(_MixinBase):
         self._tick_errors = 0  # exceptions caught in _tick (see _log_tick_error)
         self._start_animation()
 
+        # The cursor hides once the mouse has stood still this long (see mouseMoveEvent)
+        self._cursor_timer = QTimer(self)
+        self._cursor_timer.setSingleShot(True)
+        self._cursor_timer.timeout.connect(self._hide_cursor)
+        self._cursor_seconds = max(0.0, self._settings.get_number("hide cursor seconds"))
+        self._last_cursor: Optional[QPointF] = None  # where the last move ended, in global coordinates
+        self._restart_cursor_timer()
+
         # Make the widget react to any input
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -518,6 +526,23 @@ class ScrollWidgetMixin(_MixinBase):
             if tile is not None:
                 return tile, layer
         return None
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        """Moving the mouse shows the cursor again, until it stands still for "hide cursor seconds"."""
+        position = event.globalPosition()
+        # Qt can send a move without one (e.g. when the cursor changes); only a real move counts
+        if position == self._last_cursor:
+            return
+        self._last_cursor = position
+        self.unsetCursor()
+        self._restart_cursor_timer()
+
+    def _restart_cursor_timer(self) -> None:
+        if self._cursor_seconds > 0:
+            self._cursor_timer.start(max(1, round(1000 * self._cursor_seconds)))
+
+    def _hide_cursor(self) -> None:
+        self.setCursor(Qt.CursorShape.BlankCursor)
 
     def wheelEvent(self, event) -> None:  # noqa: N802
         """Wheel up speeds up the layer under the cursor; wheel down slows it down."""
