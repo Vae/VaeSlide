@@ -126,7 +126,14 @@ def test_an_old_tile_of_another_width_matches_the_fallback(gl, quad_type, name, 
 @pytest.mark.parametrize("progress", [0.0, 0.1, 0.3, 0.6, 1.0])
 @pytest.mark.parametrize("name", sorted(EFFECTS))
 def test_a_resizing_slot_matches_the_fallback(gl, quad_type, name, progress):
-    """Part way from the old tile's width to the new one's, over several frames of one GL context."""
+    """
+    Part way from the old tile's width to the new one's, over several frames of one GL context.
+
+    Both paths squeeze or stretch the pair onto the slot, and they pick different
+    pixels of one-pixel detail (channel change's snow, the mask's soft edge) as
+    they do, so they're compared blurred: where everything is must still match.
+    A slot 2 px off mismatches by 5% or more.
+    """
     _, new = pair(quad_type)
     old = quad_type(meta("old", W - 30, H), float(TILE_X), H, None)
     old.colors = [QColor(c) for c in ("red", "green", "blue", "yellow")]
@@ -141,7 +148,8 @@ def test_a_resizing_slot_matches_the_fallback(gl, quad_type, name, progress):
     for width in (W - 30, W - 16, W - 4):
         slot = QRectF(TILE_X, 0, width, H)
         gl_image = canvas.grabFramebuffer().convertToFormat(QImage.Format.Format_ARGB32)
-        assert mismatch(gl_image, render_raster(lambda p, slot=slot: cpu.draw(p, new, slot))) < 0.03
+        raster_image = render_raster(lambda p, slot=slot: cpu.draw(p, new, slot))
+        assert mismatch(gl_image, raster_image, tolerance=16, blur=2) < 0.02
         outside = pixels(gl_image).copy()
         outside[TILE_Y:TILE_Y + H, TILE_X:TILE_X + width] = 0
         assert outside[..., :3].max() == 0

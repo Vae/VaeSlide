@@ -75,6 +75,27 @@ def pixels(image: QImage) -> np.ndarray:
     return data[:, :image.width() * 4].reshape(image.height(), image.width(), 4).astype(np.int16)
 
 
-def mismatch(a: QImage, b: QImage, tolerance: int = 8) -> float:
-    """Fraction of pixels whose channels differ by more than `tolerance`."""
-    return float((np.abs(pixels(a) - pixels(b)).max(axis=2) > tolerance).mean())
+def mismatch(a: QImage, b: QImage, tolerance: int = 8, blur: int = 0) -> float:
+    """
+    Fraction of pixels whose channels differ by more than `tolerance`. With
+    `blur`, both images are box-blurred that many px first: for pictures
+    resampled differently on each path: single pixels can't match there, but
+    where everything is still must.
+    """
+    pa, pb = pixels(a), pixels(b)
+    if blur > 0:
+        pa, pb = box_blur(pa, blur), box_blur(pb, blur)
+    return float((np.abs(pa - pb).max(axis=2) > tolerance).mean())
+
+
+def box_blur(values: np.ndarray, radius: int) -> np.ndarray:
+    """The mean over a (2 * radius + 1)-pixel square around each pixel of an (h, w, channels) array; edges repeat."""
+    out = values.astype(np.float32)
+    size = 2 * radius + 1
+    for axis in (0, 1):
+        pad = [(0, 0)] * out.ndim
+        pad[axis] = (radius + 1, radius)
+        sums = np.cumsum(np.pad(out, pad, mode="edge"), axis=axis)
+        n = out.shape[axis]
+        out = (np.take(sums, np.arange(size, size + n), axis=axis) - np.take(sums, np.arange(n), axis=axis)) / size
+    return out

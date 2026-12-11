@@ -15,7 +15,8 @@ def assert_contiguous(strip, gap):
     xs = [t.x for t in tiles]
     assert xs == sorted(xs), "tiles must stay sorted by x"
     for a, b in itertools.pairwise(tiles):
-        assert b.x == pytest.approx(a.right + gap), "tiles must be exactly one gap apart"
+        # Positions near 0 drift by ~1e-12 from repeated float steps, past approx's default absolute tolerance
+        assert b.x == pytest.approx(a.right + gap, abs=1e-6), "tiles must be exactly one gap apart"
 
 
 def assert_covers_screen(strip, gap):
