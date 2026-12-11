@@ -18,6 +18,7 @@ from PySide6.QtGui import QImage, QPainter
 
 from src import GLContext, GLDrawing, GLShaders
 from src.Settings import get_settings, section_config
+from src.Stopwatch import timed
 from src.Tile import Tile
 from src.Transitions import SETTINGS_SECTION, ShaderTransition
 
@@ -182,7 +183,8 @@ class MaskTransition(ShaderTransition):
         """The equalized mask for a w x h tile, at mask_size() resolution."""
         mw, mh = self.mask_size(w, h)
         if self._mask is None or self._mask.shape != (mh, mw):
-            self._mask = equalize(MASKS[self.shape](mw, mh, self._rng))
+            with timed("make mask", self.shape):
+                self._mask = equalize(MASKS[self.shape](mw, mh, self._rng))
         return self._mask
 
     def alpha(self, w: int, h: int, progress: float) -> np.ndarray:

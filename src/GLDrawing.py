@@ -31,6 +31,7 @@ from PySide6.QtOpenGL import (QOpenGLFramebufferObject, QOpenGLPaintDevice, QOpe
 
 from src.GLContext import context_state, defer_delete
 from src.GLShaders import set_sampler, set_uniform, uniform_location
+from src.Stopwatch import timed
 
 # GL enums (PySide6 has no GL constants without PyOpenGL)
 GL_TRIANGLE_STRIP = 0x0005
@@ -162,7 +163,8 @@ class TileTarget:
             defer_delete(self._fbo)
             # RGBA8 colour texture. QPainter's GL engine needs a stencil buffer to fill
             # anything but rectangles (paths, polygons, ellipses); without one it fills bounding boxes.
-            self._fbo = QOpenGLFramebufferObject(size, QOpenGLFramebufferObject.Attachment.CombinedDepthStencil)
+            with timed("allocate texture", f"{size.width()}x{size.height()}"):
+                self._fbo = QOpenGLFramebufferObject(size, QOpenGLFramebufferObject.Attachment.CombinedDepthStencil)
             # Qt makes it nearest-neighbour. A shader that moves or scales the picture would then drop and
             # repeat whole rows and columns of pixels, which show as wrinkles drifting over it
             gl.glBindTexture(GL_TEXTURE_2D, self._fbo.texture())
@@ -253,10 +255,12 @@ def float_texture(values: np.ndarray) -> QOpenGLTexture:
     texture.setMipLevels(1)
     texture.allocateStorage(QOpenGLTexture.PixelFormat.Red, QOpenGLTexture.PixelType.Float32)
     # The stubs only list the overload taking a mip level first; bytes work at runtime
-    texture.setData(QOpenGLTexture.PixelFormat.Red, QOpenGLTexture.PixelType.Float32,
-                    values.tobytes())  # pyright: ignore[reportArgumentType]
+    with timed("upload texture", f"{w}x{h} floats"):
+        texture.setData(QOpenGLTexture.PixelFormat.Red, QOpenGLTexture.PixelType.Float32,
+                        values.tobytes())  # pyright: ignore[reportArgumentType]
     texture.setMinMagFilters(QOpenGLTexture.Filter.Linear, QOpenGLTexture.Filter.Linear)
     texture.setWrapMode(QOpenGLTexture.WrapMode.ClampToEdge)
+    context_state().textures.add(texture)  # so it can't outlive the context
     return texture
 
 

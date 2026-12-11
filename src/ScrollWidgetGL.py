@@ -14,6 +14,7 @@ from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from src import GLContext, GLShaders, GlobalEffects, TileFocus, TileShaders, Transitions
 from src.ScrollWidget import ScrollWidgetMixin
 from src.Settings import get_settings
+from src.Stopwatch import timed
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,7 @@ class GLEndlessScrollWidget(ScrollWidgetMixin, QOpenGLWidget):
         self.setUpdateBehavior(QOpenGLWidget.UpdateBehavior.NoPartialUpdate)
         self._last_swap = time.perf_counter()
         self._stalled = False
+        self._gpu_timer = GLContext.GpuTimer()
 
     def _start_animation(self) -> None:
         """
@@ -96,8 +98,11 @@ class GLEndlessScrollWidget(ScrollWidgetMixin, QOpenGLWidget):
                              + GlobalEffects.shader_programs() + TileFocus.shader_programs())
 
     def paintGL(self) -> None:  # noqa: N802
-        GLContext.collect_garbage()  # GL objects released since the last frame (context is current now)
-        self._paint_scene()
+        self._begin_frame(self._gpu_timer.result())
+        with timed("free GL objects"):
+            GLContext.collect_garbage()  # released since the last frame (context is current now)
+        with self._gpu_timer:
+            self._paint_scene()
 
 
 def opengl_available() -> bool:

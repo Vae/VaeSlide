@@ -36,5 +36,6 @@ if ($process.ExitCode -ne 0) { throw "VaeSlide.exe exited with $($process.ExitCo
 if (-not $wroteSettings) { throw "VaeSlide.exe wrote no settings.json" }
 if (-not $text) { throw "VaeSlide.exe wrote no VaeSlide.log" }
 if ($text -notmatch "VaeSlide $([regex]::Escape($version))") { throw "The log doesn't start with VaeSlide $version" }
+if ($text -notmatch "Exiting: --quit-after" -or $text -notmatch "Exited normally") { throw "The log doesn't say why VaeSlide.exe exited" }
 if ($text -match "Traceback|CRITICAL") { throw "VaeSlide.exe logged an error" }
 Write-Output "Smoke test passed: VaeSlide $version"

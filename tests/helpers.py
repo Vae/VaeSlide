@@ -1,6 +1,7 @@
 """Plain helpers shared by the tests (fixtures live in conftest.py)."""
 
 import numpy as np
+import shiboken6
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
@@ -54,7 +55,7 @@ def render_gl(paint, size, origin=(0, 0)) -> QImage:
         return canvas.grabFramebuffer().convertToFormat(QImage.Format.Format_ARGB32)
     finally:
         canvas.close()
-        canvas.deleteLater()
+        shiboken6.delete(canvas)  # with its context, now: deleteLater() needs an event loop
 
 
 def render_raster(paint, size, origin=(0, 0)) -> QImage:

@@ -11,6 +11,7 @@ from src import TileShaders, Transitions
 from src.AssetPicker import AssetPicker
 from src.FrameClock import REFERENCE_FPS
 from src.Settings import get_settings, section_config
+from src.Stopwatch import timed
 from src.Tile import MetaTile, Tile, TileContext
 from src.TileSwapper import TileSwapper
 from src.TileTypes import create_tile
@@ -143,7 +144,8 @@ class HorizontalStrip:
 
     def _create_tile(self, meta_tile: MetaTile, x: float) -> Optional[Tile]:
         # Returns immediately; images load on the asset_loader threads
-        tile = create_tile(meta_tile, x, self._height, self._ctx)
+        with timed("create tile", meta_tile.resource_filename):
+            tile = create_tile(meta_tile, x, self._height, self._ctx)
         if tile is not None:
             TileShaders.assign(tile)
             self.request_detail(tile)
@@ -263,14 +265,17 @@ class HorizontalStrip:
             tile.x -= dx
         if not self.paused:
             self._move_neighbours(frames)
-        self.cull_and_fill()
+        with timed("cull and fill"):
+            self.cull_and_fill()
         for tile in self._tiles:
             tile_now = self._tile_time(tile, now, real)
-            tile.tick(tile_now, tile.right > 0 and tile.x < self._width)
+            with timed("animate tile", tile.describe):
+                tile.tick(tile_now, tile.right > 0 and tile.x < self._width)
             TileShaders.tick(tile, tile_now, 0.0 <= tile.x + tile.width / 2 <= self._width)
         if not self.paused:
-            for old, new in self.swapper.update(self._tiles, self._width, now):
-                self._make_room(old, new)
+            with timed("swap tiles"):
+                for old, new in self.swapper.update(self._tiles, self._width, now):
+                    self._make_room(old, new)
         for tile in self._tiles:
             if tile.transition is not None and tile.transition.update(self._tile_time(tile, now, real)):
                 Transitions.finish(tile)

@@ -55,7 +55,7 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
 - Left-click a tile to log what it is (a file path, or a maze's algorithm and state) and zoom it to fill its screen, keeping its shape. The layers behind ease to a stop, blur and darken, and every other video, maze and pipes tile pauses. After a few seconds (a long video stays until it has played through once), or another left click, it zooms back and everything carries on (`"tile focus"` in settings.json)
 - Middle-click a tile to move its file into an archive folder
 - Right-click a tile to swap it right away, through a transition, to another asset of a similar shape
-- Optional frame stats (fps and paint time) in the log
+- Optional frame stats (fps and paint time) in the log, and a breakdown of every frame that took longer than `"slow frame ms"` (40 by default, 0 turns it off): which step was slow, on which file, the GPU's time, and what was loading meanwhile
 - A pytest suite covering layout, selection, swapping, transitions and shaders, with pixel-by-pixel comparisons of the GPU output against the QPainter versions
 
 ## Download
@@ -154,7 +154,7 @@ Run from the repo root as a module. It covers every monitor; use `--window` for 
 | `--quit-after <seconds>` | Quits by itself after that long (used to smoke-test builds) |
 | `--version` | Prints the version and exits |
 
-Any key, a drag, or a click on empty space quits.
+Any key quits, and so does dragging something over the window or a mouse button that does nothing else. The buttons that do something to a tile (left, right, and middle while archiving is on) never quit, even when they miss it. The log says why the app exited (which key or button, the window being closed); a log that just stops means it crashed or was killed, and a crash leaves its details in `crash.log`.
 
 ### Settings
 

@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage
 
 from src.ImageCache import ImageCache
+from src.Stopwatch import background, timed
 
 logger = logging.getLogger(__name__)
 
@@ -29,8 +30,8 @@ class AssetLoader:
         self._num_threads = max(1, int(num_threads))
         self._executor = ThreadPoolExecutor(max_workers=self._num_threads,
                                             thread_name_prefix="asset_loader")
-        # (callback, future) pairs finished by workers, waiting for the GUI thread
-        self._completed: "queue.SimpleQueue[tuple[ImageCallback, Future]]" = queue.SimpleQueue()
+        # (path, callback, future) of loads finished by workers, waiting for the GUI thread
+        self._completed: "queue.SimpleQueue[tuple[str, ImageCallback, Future]]" = queue.SimpleQueue()
         self._shut_down = False
         logger.info("AssetLoader started with %d asset_loader thread(s).", self._num_threads)
 
@@ -46,13 +47,13 @@ class AssetLoader:
         if self._shut_down:
             return
         future = self._executor.submit(self._load_scaled, path, height, transform)
-        future.add_done_callback(lambda f: self._completed.put((callback, f)))
+        future.add_done_callback(lambda f: self._completed.put((path, callback, f)))
 
     def process_completed(self) -> None:
         """Deliver finished loads to their callbacks. Call from the GUI thread."""
         while True:
             try:
-                callback, future = self._completed.get_nowait()
+                path, callback, future = self._completed.get_nowait()
             except queue.Empty:
                 return
             if future.cancelled():
@@ -62,7 +63,8 @@ class AssetLoader:
                 logger.error("Asset load failed: %s", exc, exc_info=exc)
                 callback(None)
             else:
-                callback(future.result())
+                with timed("deliver image", path):  # becomes a QPixmap
+                    callback(future.result())
 
     def shutdown(self) -> None:
         """Drop queued loads. Loads already running finish in the background."""
@@ -74,10 +76,12 @@ class AssetLoader:
     # ------------------------------------------------------------------
     def _load_scaled(self, path: str, height: int,
                      transform: Optional[Callable[[QImage], QImage]]) -> Optional[QImage]:
-        image = self._image_cache.get_image(path)
+        with background("load image", path):
+            image = self._image_cache.get_image(path)
         if image is None:
             return None
-        scaled = image.scaledToHeight(height, Qt.TransformationMode.SmoothTransformation)
-        if transform is not None:
-            scaled = transform(scaled)
+        with background("scale image", path):
+            scaled = image.scaledToHeight(height, Qt.TransformationMode.SmoothTransformation)
+            if transform is not None:
+                scaled = transform(scaled)
         return scaled

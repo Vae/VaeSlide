@@ -6,6 +6,7 @@ The GL tests skip under the default offscreen platform; run them with
     .venv\\Scripts\\python -m pytest --gl tests/test_global_effects.py
 """
 
+import gc
 import random
 
 import pytest
@@ -227,6 +228,23 @@ def test_release_defers_the_texture(gl, use_settings):
     before = GLContext.pending_garbage()
     effect.release()
     assert GLContext.pending_garbage() == before + 1
+
+
+def test_destroying_the_opengl_widget_frees_its_gl_objects(qapp, gl, use_settings, capfd):
+    gc.collect()  # other tests' widgets
+    before = set(GLContext._states)
+    w = GLEndlessScrollWidget(fullscreen=False, layers=[LayerConfig(speed=0.0)])
+    w._timer.stop()
+    w.resize(W, H)
+    for _ in range(3):
+        w.grabFramebuffer()  # compiles the shaders, and uses the GPU timer
+    assert set(GLContext._states) != before
+    w._asset_loader.shutdown()
+    w.close()
+    del w
+    gc.collect()
+    assert set(GLContext._states) <= before
+    assert "Traceback" not in capfd.readouterr().err  # an exception in a Qt signal is only printed
 
 
 def test_opengl_widget_draws_a_running_drop(qapp, gl, use_settings):

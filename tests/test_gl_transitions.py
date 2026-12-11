@@ -187,6 +187,22 @@ def test_release_defers_gl_deletes(gl, quad_type):
     assert GLContext.pending_garbage() == 0
 
 
+def test_textures_do_not_outlive_their_context(gl, quad_type):
+    """Destroying one whose context is gone made Qt read freed memory, and crash some time later."""
+    before = set(GLContext._states)  # other tests' contexts may not be freed yet
+    effects = []
+    for _ in range(3):
+        old, new = pair(quad_type)
+        effect = MaskTransition(shape="linear", rng=random.Random(3))
+        render_gl(lambda p, effect=effect, old=old, new=new: effect.draw(p, old, new, 0.5))  # and frees its context
+        assert effect._mask_texture is not None and not effect._mask_texture.isCreated()
+        effects.append(effect)
+    for effect in effects:
+        effect.release()
+    render_gl(lambda p: None)  # collects the garbage, in another context
+    assert GLContext.pending_garbage() == 0 and set(GLContext._states) <= before
+
+
 def test_finish_releases_the_effect(quad_type):
     old, new = pair(quad_type)
     released = []

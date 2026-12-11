@@ -23,6 +23,7 @@ from PySide6.QtGui import QVector2D, QVector3D, QVector4D
 from PySide6.QtOpenGL import QOpenGLShader, QOpenGLShaderProgram
 
 from src.GLContext import ContextState, context_state
+from src.Stopwatch import timed
 
 logger = logging.getLogger(__name__)
 
@@ -170,7 +171,8 @@ def shader_program(name: str, files: Tuple[str, ...]) -> Optional[QOpenGLShaderP
         if signature == entry.signature:
             return entry.program
 
-    program, error = _build(tuple(files))
+    with timed("compile shader", name):
+        program, error = _build(tuple(files))
     if program is not None:
         if entry is not None:
             logger.info("Shader %r reloaded.", name)

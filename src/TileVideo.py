@@ -12,6 +12,7 @@ from PySide6.QtGui import QPainter, QImage
 from src.AssetScanner import AssetScanner, describe_depth, list_media_files
 from src.MediaCache import MediaCache
 from src.Settings import get_settings, section_config
+from src.Stopwatch import timed
 from src.Tile import Tile, TileContext, MetaTile
 
 # .gif is played through QMediaPlayer like the others
@@ -147,7 +148,8 @@ class TileVideo(Tile):
         self.scaled_img = QImage()
         # While zoomed in (set_detail_height), frames are kept larger and scaled smoothly when drawn
         self._detail_height: Optional[int] = None
-        self.player = QMediaPlayer()
+        with timed("create video player"):
+            self.player = QMediaPlayer()
 
         # Set up the video sink to intercept frames
         self.video_sink = QVideoSink()
@@ -168,14 +170,20 @@ class TileVideo(Tile):
         self._hold_expired = False
 
         # Load and play source
-        self.player.setSource(QUrl.fromLocalFile(video_filename))
+        with timed("open video"):
+            self.player.setSource(QUrl.fromLocalFile(video_filename))
         self.player.setLoops(-1)
         self.player.play()
 
     def process_frame(self, frame):
         """Converts incoming QVideoFrame into a paintable QImage."""
+        with timed("video frames", self.meta_tile.resource_filename):  # arrives between paints
+            self._process_frame(frame)
+
+    def _process_frame(self, frame) -> None:
         if frame.isValid():
-            img = frame.toImage()
+            with timed("convert"):
+                img = frame.toImage()
             if img.isNull():
                 return
 
@@ -192,11 +200,12 @@ class TileVideo(Tile):
                 self.scaled_img = img
             else:
                 # Use FastTransformation to reduce CPU load during scaling
-                self.scaled_img = img.scaled(
-                    target_size,
-                    QtCore.Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                    QtCore.Qt.TransformationMode.FastTransformation
-                )
+                with timed("scale"):
+                    self.scaled_img = img.scaled(
+                        target_size,
+                        QtCore.Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                        QtCore.Qt.TransformationMode.FastTransformation
+                    )
 
     def _on_position_changed(self, position: int) -> None:
         # Playback loops forever (setLoops(-1)), so a full playthrough shows up

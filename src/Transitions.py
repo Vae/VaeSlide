@@ -27,6 +27,7 @@ from PySide6.QtGui import QPainter
 
 from src import GLContext, GLDrawing, GLShaders, TileShaders
 from src.Settings import get_settings, section_config
+from src.Stopwatch import timed
 from src.Tile import Tile
 
 logger = logging.getLogger(__name__)
@@ -356,8 +357,9 @@ def release(tile: Tile) -> None:
 
 
 def _discard(tile: Tile) -> None:
-    TileShaders.release(tile)
-    tile.removed()
+    with timed("discard tile", tile.describe):
+        TileShaders.release(tile)
+        tile.removed()
 
 
 def draw_tile(painter: QPainter, tile: Tile, slot: Optional[QRectF] = None) -> None:
@@ -369,8 +371,12 @@ def draw_tile(painter: QPainter, tile: Tile, slot: Optional[QRectF] = None) -> N
     if slot is not None and slot.width() < 1.0:
         return
     if tile.transition is not None:
-        tile.transition.draw(painter, tile, slot)
-    elif slot is None or _same_rect(slot, tile_rect(tile)):
-        tile.paint(painter)
-    else:
-        SlotView(tile, slot, slot).paint(painter)  # the transition is over, but the slot is still resizing
+        effect = tile.transition.effect.NAME
+        with timed(f"{effect} transition", tile.describe):
+            tile.transition.draw(painter, tile, slot)
+        return
+    with timed("draw tile", tile.describe):
+        if slot is None or _same_rect(slot, tile_rect(tile)):
+            tile.paint(painter)
+        else:
+            SlotView(tile, slot, slot).paint(painter)  # the transition is over, but the slot is still resizing

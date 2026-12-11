@@ -25,6 +25,7 @@ from PySide6.QtGui import QImage, QPainter
 
 from src import GLContext, GLDrawing, GLShaders
 from src.Settings import get_settings, section_config
+from src.Stopwatch import timed
 from src.Tile import Tile
 from src.TransitionMask import equalize, grid, value_noise
 from src.Transitions import SETTINGS_SECTION, ShaderTransition, tile_rect
@@ -188,9 +189,10 @@ class WetPlateTransition(ShaderTransition):
         """(pour, flaws) for a w x h tile, at field_size(); flaws already scaled by the setting."""
         fw, fh = self.field_size(w, h)
         if self._fields is None or self._fields[0].shape != (fh, fw):
-            origin = pour_origin(fw, fh, self._rng)
-            pour = pour_field(fw, fh, origin, self._rng)
-            flaws = flaw_field(fw, fh, origin, self._rng) * np.float32(self.flaws)
+            with timed("make plate", f"{fw}x{fh}"):
+                origin = pour_origin(fw, fh, self._rng)
+                pour = pour_field(fw, fh, origin, self._rng)
+                flaws = flaw_field(fw, fh, origin, self._rng) * np.float32(self.flaws)
             self._fields = (pour, flaws)
         return self._fields
 

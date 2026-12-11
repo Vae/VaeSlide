@@ -104,6 +104,9 @@ class Settings(SettingsSection):
         # QWidget. OpenGL falls back to raster when no GL context can be created.
         "renderer": "opengl",
         "opengl samples": 4,  # MSAA samples for the OpenGL renderer (0 = off); QPainter antialiasing needs them
+        # Frames that take longer than this many ms are logged with what they spent it on (Stopwatch.py),
+        # to track down brief slowdowns. At 60 Hz a frame normally takes 16.7. 0 = off
+        "slow frame ms": 40.0,
         # Parallax layers, back to front. speed is in px per frame at 60 fps (motion is
         # time-based, so it's the same at any refresh rate); overlap is a
         # fraction of screen height covered over the previous layer. An optional

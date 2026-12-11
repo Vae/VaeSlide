@@ -3,6 +3,8 @@
 import logging
 
 import pytest
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QKeyEvent, QMouseEvent
 
 from src import VaeScroll
 from src.AssetLibrary import AssetPools, load_asset_pools
@@ -227,3 +229,48 @@ def test_a_failing_layer_does_not_freeze_the_others(qapp, use_settings, tile_typ
     finally:
         w._asset_loader.shutdown()
         w.close()
+
+
+# ----------------------------------------------------------------------
+# Why the app exited
+# ----------------------------------------------------------------------
+@pytest.fixture
+def exits(widget, monkeypatch, caplog):
+    """The widget, and a function returning the exit reasons logged. Quitting does nothing."""
+    monkeypatch.setattr("src.ScrollWidget.QApplication.quit", lambda: None)
+    caplog.set_level(logging.INFO, logger="src.ScrollWidget")
+    return widget, lambda: [r.getMessage() for r in caplog.records if r.getMessage().startswith("Exiting")]
+
+
+@pytest.mark.parametrize("key, modifiers, expected", [
+    (Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier, "Escape"),
+    (Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier, "ControlModifier+C"),
+    (0x7654321, Qt.KeyboardModifier.NoModifier, "unknown key 124076833"),
+])
+def test_exit_by_key_is_logged_once(exits, key, modifiers, expected):
+    w, reasons = exits
+    w.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, key, modifiers))
+    w.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_A, modifiers))
+    w.close()  # what quitting does next
+    assert reasons() == [f"Exiting: key pressed ({expected})."]
+
+
+def test_exit_by_click_is_logged(exits):
+    w, reasons = exits
+    position = QPointF(30, 5000)  # below every layer
+    w.mousePressEvent(QMouseEvent(QEvent.Type.MouseButtonPress, position, position, Qt.MouseButton.BackButton,
+                                  Qt.MouseButton.BackButton, Qt.KeyboardModifier.NoModifier))
+    assert reasons() == ["Exiting: BackButton clicked at (30, 5000)."]
+
+
+def test_exit_by_closing_the_window_is_logged(exits):
+    w, reasons = exits
+    w.close()
+    w._on_about_to_quit()
+    assert reasons() == ["Exiting: the window was closed."]
+
+
+def test_an_exit_from_elsewhere_is_logged(exits):
+    w, reasons = exits
+    w._on_about_to_quit()
+    assert reasons() == ["Exiting: Qt was told to quit, but not by the slideshow."]

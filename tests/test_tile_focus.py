@@ -349,7 +349,7 @@ def test_right_click_swaps_the_tile_and_doesnt_quit(widget, monkeypatch):
     asked = []
     for layer in w._layers:
         monkeypatch.setattr(layer.layout, "swap_now", lambda tile, layer=layer: asked.append((tile, layer)) or True)
-    monkeypatch.setattr(w, "_shutdown", lambda: pytest.fail("quit"))
+    monkeypatch.setattr(w, "shutdown", lambda reason: pytest.fail("quit"))
     front = w._layers[1]
     click(w, 100, front.y + 10, Qt.MouseButton.RightButton)
     assert len(asked) == 1 and asked[0][1] is front and asked[0][0].hit_test(100, 10)
@@ -362,7 +362,7 @@ def test_right_click_swaps_the_tile_and_doesnt_quit(widget, monkeypatch):
 def quits(widget, monkeypatch):
     w, _Fake = widget
     calls = []
-    monkeypatch.setattr(w, "_shutdown", lambda: calls.append(True))
+    monkeypatch.setattr(w, "shutdown", lambda reason: calls.append(True))
     return calls
 
 
@@ -378,10 +378,30 @@ def test_middle_click_archives_the_tile_or_the_zoomed_one(widget, quits, monkeyp
     assert archived[-1][0] is w._focus.tile and not quits
 
 
-def test_other_clicks_quit(widget, quits, use_settings):
+@pytest.mark.parametrize("zoomed", [False, True])
+def test_buttons_with_a_function_never_quit(widget, quits, monkeypatch, use_settings, zoomed):
+    w, _Fake = widget
+    w._settings = use_settings({"archive on middle click": True})
+    monkeypatch.setattr(widget_module, "archive_tile", lambda tile, folder: None)
+    for button in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton, Qt.MouseButton.MiddleButton):
+        if zoomed and w._focus is None:
+            click(w, 100, 300)
+        click(w, 100, 5000, button)  # below every layer
+    assert not quits
+
+
+def test_left_clicks_do_not_quit_with_the_zoom_turned_off(widget, quits, use_settings):
+    w, _Fake = widget
+    use_settings({"tile focus": {"enabled": False}})
+    click(w, 100, 300)
+    click(w, 100, 5000)
+    assert not quits
+
+
+def test_buttons_without_a_function_quit(widget, quits, use_settings):
     w, _Fake = widget
     w._settings = use_settings({"archive on middle click": False})
     click(w, 100, 300, Qt.MouseButton.MiddleButton)  # archiving is off
     assert quits == [True]
-    click(w, 100, 5000)  # below every layer
+    click(w, 100, 300, Qt.MouseButton.BackButton)
     assert quits == [True, True]

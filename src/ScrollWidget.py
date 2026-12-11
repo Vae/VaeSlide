@@ -6,10 +6,11 @@ renderer is in ScrollWidgetGL.py, and VaeScroll.create_widget() picks one.
 
 import logging
 import time
+from collections import Counter
 from typing import TYPE_CHECKING, List, Optional, Tuple
 
 from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QPainter
+from PySide6.QtGui import QColor, QGuiApplication, QKeyEvent, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
 
 from src.AssetArchive import archive_tile
@@ -21,6 +22,7 @@ from src.GlobalEffects import GlobalEffects
 from src.ImageCache import ImageCache
 from src.ScrollLayer import LayerConfig, ScrollLayer, layer_heights, parse_layer_configs
 from src.Settings import Settings, get_settings
+from src.Stopwatch import begin_frame, timed
 from src.Tile import Tile, TileContext
 from src.TileFocus import Backdrop, TileFocus, focus_config
 from src.TileTypes import TILE_TYPES
@@ -77,6 +79,8 @@ class ScrollWidgetMixin(_MixinBase):
         app = QApplication.instance()
         assert app is not None, "create the QApplication first"
         app.aboutToQuit.connect(self._asset_loader.shutdown)
+        self._exit_reason: Optional[str] = None  # why the app is exiting, once it is (see _log_exit)
+        app.aboutToQuit.connect(self._on_about_to_quit)
 
         # Gap and swap settings come from strip_config() in HorizontalStrip.py
         tile_ctx = TileContext(asset_loader=self._asset_loader, gpu=self.RENDERER == "opengl")
@@ -191,7 +195,8 @@ class ScrollWidgetMixin(_MixinBase):
     def _advance(self) -> None:
         """Step the animation by the time since the last frame and repaint."""
         seconds = self._clock.advance(time.perf_counter(), self._refresh_period())
-        self._tick(seconds * REFERENCE_FPS)
+        with timed("animate"):
+            self._tick(seconds * REFERENCE_FPS)
 
     def _tick(self, frames: float = 1.0) -> None:
         """
@@ -205,12 +210,14 @@ class ScrollWidgetMixin(_MixinBase):
         try:
             try:
                 # Hand finished background loads to their tiles before moving anything
-                self._asset_loader.process_completed()
+                with timed("finished loads"):
+                    self._asset_loader.process_completed()
             except Exception:
                 self._log_tick_error("Loading a tile failed")
             for index, layer in enumerate(self._layers):
                 try:
-                    layer.tick(self._speed_scale, frames)
+                    with timed(f"layer {index}"):
+                        layer.tick(self._speed_scale, frames)
                 except Exception:
                     self._log_tick_error(f"Layer {index} failed; rebuilding it")
                     self._rebuild_layer(index, layer)
@@ -258,7 +265,26 @@ class ScrollWidgetMixin(_MixinBase):
     # ------------------------------------------------------------------
     # Painting
     # ------------------------------------------------------------------
+    def _begin_frame(self, gpu: str = "") -> None:
+        """Call first in the subclass's paint hook: the last frame ends here, and is logged if it was slow."""
+        begin_frame(gpu, self._describe_scene)
+
+    def _describe_scene(self) -> str:
+        """What's on the strips, for the slow frame log."""
+        tiles = [tile for layer in self._layers for tile in layer.layout.tiles]
+        swapping = sum(tile.transition is not None for tile in tiles)
+        waiting = sum(len(layer.layout.swapper.pending) for layer in self._layers)
+        parts = [", ".join(f"{n} {kind}" for kind, n in Counter(t.meta_tile.type for t in tiles).items()) + " tiles"]
+        parts += [f"{swapping} in a transition"] if swapping else []
+        parts += [f"{waiting} waiting to swap"] if waiting else []
+        parts += [f"zoomed on {self._focus.tile.describe()}"] if self._focus is not None else []
+        return ", ".join(parts)
+
     def _paint_scene(self) -> None:
+        with timed("paint"):
+            self._paint_frame()
+
+    def _paint_frame(self) -> None:
         """Paint every layer, then the global effects, onto this widget; called from the subclass's paint hook."""
         start = time.perf_counter()
         painter = QPainter(self)
@@ -272,15 +298,18 @@ class ScrollWidgetMixin(_MixinBase):
                 self._paint_layers(painter)
             else:
                 self._paint_focus(painter, focus)
-            self._effects.draw(painter)  # over everything painted so far
+            with timed("global effects"):
+                self._effects.draw(painter)  # over everything painted so far
         finally:
-            painter.end()
+            with timed("finish painting"):
+                painter.end()
         if self._frame_stats:
             self._frame_stats.record(start, time.perf_counter(), self._clock.late_frames)
 
     def _paint_layers(self, painter: QPainter) -> None:
-        for layer in self._layers:  # back to front
-            layer.draw(painter)
+        for index, layer in enumerate(self._layers):  # back to front
+            with timed(f"layer {index}"):
+                layer.draw(painter)
 
     def _paint_focus(self, painter: QPainter, focus: TileFocus) -> None:
         """The layers, the blurred backdrop fading in over them, and the zoomed tile on top."""
@@ -291,9 +320,12 @@ class ScrollWidgetMixin(_MixinBase):
         if amount < 1.0 or blur <= 0 or update:  # else they're hidden under the backdrop
             self._paint_layers(painter)
         if update:
-            self._backdrop.update(painter, rect, blur, self._paint_layers)  # from the layers just painted
-        self._backdrop.draw(painter, rect, amount, focus.config.dim)
-        focus.draw_tile(painter)
+            with timed("update backdrop"):
+                self._backdrop.update(painter, rect, blur, self._paint_layers)  # from the layers just painted
+        with timed("draw backdrop"):
+            self._backdrop.draw(painter, rect, amount, focus.config.dim)
+        with timed("zoomed tile"):
+            focus.draw_tile(painter)
 
     # ------------------------------------------------------------------
     # Tile focus (left click)
@@ -338,15 +370,27 @@ class ScrollWidgetMixin(_MixinBase):
     # Close on any input (screensaver behaviour)
     # ------------------------------------------------------------------
     def keyPressEvent(self, event) -> None:  # noqa: N802
-        self._shutdown()
+        self.shutdown(f"key pressed ({_key_name(event)})")
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         button = event.button()
-        if self._focus is not None and self._click_while_focused(button):
-            return
-        if self._click_tile(button, event.position()):
-            return
-        self._shutdown()  # any other click quits, like any key
+        with timed("click"):
+            if self._focus is not None and self._click_while_focused(button):
+                return
+            if self._click_tile(button, event.position()):
+                return
+            position = event.position()
+            where = f"{button.name} clicked at ({position.x():.0f}, {position.y():.0f})"
+            if self._has_function(button):
+                logger.info("%s: no tile there, nothing to do.", where)  # a near miss shouldn't quit
+                return
+            self.shutdown(where)  # any other button quits, like any key
+
+    def _has_function(self, button: Qt.MouseButton) -> bool:
+        """True for the buttons that do something to a tile (see _click_tile). They never quit, wherever they click."""
+        if button == Qt.MouseButton.MiddleButton:
+            return bool(self._settings.get("archive on middle click"))
+        return button in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton)
 
     def _click_while_focused(self, button: Qt.MouseButton) -> bool:
         """While a tile is zoomed in, clicks are about that tile. True if handled."""
@@ -354,7 +398,7 @@ class ScrollWidgetMixin(_MixinBase):
         if button == Qt.MouseButton.LeftButton:
             self._focus.leave()  # anywhere
             return True
-        if button == Qt.MouseButton.MiddleButton and self._settings.get("archive on middle click"):
+        if button == Qt.MouseButton.MiddleButton and self._has_function(button):
             archive_tile(self._focus.tile, self._settings.get("archive directory"))
             return True
         # Swapping the zoomed tile would end the zoom; ignore it rather than quit
@@ -382,7 +426,7 @@ class ScrollWidgetMixin(_MixinBase):
                 logger.info("Tile %s has nothing to swap to: no other asset has its shape.",
                             tile.meta_tile.resource_filename)
             return True
-        if button == Qt.MouseButton.MiddleButton and self._settings.get("archive on middle click"):
+        if button == Qt.MouseButton.MiddleButton and self._has_function(button):
             archive_tile(tile, self._settings.get("archive directory"))
             return True  # even when it can't, rather than quit
         return False
@@ -413,14 +457,41 @@ class ScrollWidgetMixin(_MixinBase):
                 return
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802
-        self._shutdown()
+        self.shutdown("something was dragged over the window")
 
     def dropEvent(self, event) -> None:  # noqa: N802
-        self._shutdown()
+        self.shutdown("something was dropped on the window")
 
-    def _shutdown(self) -> None:
+    def closeEvent(self, event) -> None:  # noqa: N802
+        # Quitting closes the window too, but then the reason has been logged already
+        self._log_exit("the window was closed" + (" (e.g. Alt+F4 or the taskbar)" if event.spontaneous() else ""))
+        super().closeEvent(event)
+
+    def shutdown(self, reason: str) -> None:
+        """Quit the app; `reason` goes in the log."""
+        self._log_exit(reason)
         self._timer.stop()
         QApplication.quit()
+
+    def _log_exit(self, reason: str) -> None:
+        """Log why the app is exiting. Only the first reason counts: the rest follows from it."""
+        if self._exit_reason is None:
+            self._exit_reason = reason
+            logger.info("Exiting: %s.", reason)
+
+    def _on_about_to_quit(self) -> None:
+        self._log_exit("Qt was told to quit, but not by the slideshow")
+
+
+def _key_name(event: QKeyEvent) -> str:
+    """e.g. "Escape" or "ControlModifier+C"."""
+    key = event.key()
+    # A key Qt has no name for would just be called by its number
+    name = Qt.Key(key).name.removeprefix("Key_") if key in Qt.Key else f"unknown key {key}"
+    modifiers = event.modifiers()
+    held = [m.name or "" for m in Qt.KeyboardModifier
+            if m not in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeyboardModifierMask) and m in modifiers]
+    return "+".join([*held, name])
 
 
 class EndlessScrollWidget(ScrollWidgetMixin, QWidget):
@@ -429,4 +500,5 @@ class EndlessScrollWidget(ScrollWidgetMixin, QWidget):
     RENDERER = "raster"
 
     def paintEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        self._begin_frame()
         self._paint_scene()

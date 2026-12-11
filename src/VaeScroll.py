@@ -21,13 +21,14 @@ renderer and starts the widget. The widget itself is in ScrollWidget.py
 import argparse
 import logging
 import sys
+import time
 from typing import Optional
 
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QSurfaceFormat
 from PySide6.QtWidgets import QApplication
 
-from src import Diagnostics
+from src import Diagnostics, Stopwatch
 from src.AppPaths import app_file, is_frozen
 from src.AssetLibrary import DEFAULT_MEDIA_CACHE_PATH, load_asset_pools
 from src.AssetScanner import read_asset_sources
@@ -100,12 +101,20 @@ def main() -> None:
     # Asset folders from assets.json (missing and "#"-disabled folders are skipped), then procedural types
     widget.build_layers(load_asset_pools(read_asset_sources(), MediaCache(DEFAULT_MEDIA_CACHE_PATH)))
     widget.show()
+    Stopwatch.start(get_settings().get_number("slow frame ms"))  # from here on: loading isn't a slow frame
 
     if args.quit_after is not None:
-        QTimer.singleShot(max(0, round(1000 * args.quit_after)), app.quit)
+        QTimer.singleShot(max(0, round(1000 * args.quit_after)),
+                          lambda: widget.shutdown(f"--quit-after {args.quit_after:g} seconds passed"))
+    # Windows may still cancel this, so it isn't the reason yet; if it goes ahead, the window is closed
+    app.commitDataRequest.connect(lambda _: logger.info("Windows is ending the session (sign-out or shutdown)."))
 
     logger.info("Slideshow running; press any key to exit.")
-    sys.exit(app.exec())
+    started = time.monotonic()
+    code = app.exec()
+    # A log without this line means the app crashed or was killed; see crash.log
+    logger.info("Exited normally after %.1f minutes (code %d).", (time.monotonic() - started) / 60, code)
+    sys.exit(code)
 
 
 if __name__ == "__main__":
