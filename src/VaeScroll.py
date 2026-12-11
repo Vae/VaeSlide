@@ -34,7 +34,7 @@ from src.AssetScanner import read_asset_sources
 from src.MediaCache import MediaCache
 from src.ScrollWidget import EndlessScrollWidget, ScrollWidgetMixin
 from src.ScrollWidgetGL import GLEndlessScrollWidget, opengl_available
-from src.Settings import get_settings
+from src.Settings import get_settings, write_default_settings
 from src.Version import VERSION
 
 logger = logging.getLogger(__name__)
@@ -85,6 +85,7 @@ def main() -> None:
     Diagnostics.install(level=getattr(logging, args.log_level.upper()),
                         log_file=app_file(LOG_FILE_NAME) if is_frozen() else None)
     logger.info("VaeSlide %s", VERSION)
+    write_default_settings()  # on the first run, so there's a settings.json to edit
 
     surface_format = QSurfaceFormat()
     surface_format.setSwapInterval(1)

@@ -316,6 +316,36 @@ def _merge(target: dict[str, Any], overrides: dict[str, Any], path: str = "") ->
             target[key] = value
 
 
+def format_settings(value: Any, indent: str = "") -> str:
+    """JSON laid out for editing by hand: a line per key, with lists like [8.0, 12.0] kept on one line."""
+    inner = indent + "  "
+    if isinstance(value, dict) and value:
+        rows = [f"{inner}{json.dumps(key)}: {format_settings(item, inner)}" for key, item in value.items()]
+        return "{\n" + ",\n".join(rows) + f"\n{indent}}}"
+    if isinstance(value, list) and any(isinstance(item, dict) for item in value):  # e.g. "layers": one per line
+        return "[\n" + ",\n".join(inner + json.dumps(item) for item in value) + f"\n{indent}]"
+    return json.dumps(value)
+
+
+def write_default_settings(path: str = DEFAULT_SETTINGS_PATH) -> bool:
+    """
+    Write every setting with its default to `path`, as a file for the user to
+    edit, unless it already exists. True if it was written. Failing (e.g. in a
+    read-only folder) is only logged: the app runs on the defaults anyway.
+    """
+    text = format_settings(Settings.DEFAULTS) + "\n"
+    try:
+        with open(path, "x", encoding="utf-8", newline="\n") as f:  # "x": never overwrites
+            f.write(text)
+    except FileExistsError:
+        return False
+    except OSError as e:
+        logger.warning("Could not write default settings to %s: %s", path, e)
+        return False
+    logger.info("Wrote default settings to %s", path)
+    return True
+
+
 _instance: Optional[Settings] = None
 
 

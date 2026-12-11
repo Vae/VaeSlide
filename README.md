@@ -64,7 +64,7 @@ Windows builds are on the [Releases page](https://github.com/Vae/VaeSlide/releas
 
 1. Download `VaeSlide-<version>-windows.zip` and unzip it anywhere.
 2. In the `VaeSlide` folder, copy `assets.example.json` to `assets.json` and list your picture and video folders in it (see [Point it at your pictures](#point-it-at-your-pictures)).
-3. Run `VaeSlide.exe`. It takes the same [options](#run) and [settings](#settings) as running from source, with `settings.json` next to the exe.
+3. Run `VaeSlide.exe`. It takes the same [options](#run) and [settings](#settings) as running from source, with `settings.json` next to the exe (written on the first run).
 
 Windows may say it "protected your PC", because the app isn't code-signed: choose **More info**, then **Run anyway**. The app has no console window; its log goes to `VaeSlide.log` next to the exe.
 
@@ -158,7 +158,7 @@ Any key, a drag, or a click on empty space quits.
 
 ### Settings
 
-Optional `settings.json` in the repo root. Every key has a built-in default, so the file only needs what you want to change. The defaults, with comments, are in `Settings.DEFAULTS` in `src/Settings.py`. For example:
+Settings are in `settings.json` in the repo root. If there isn't one, the app writes it at startup with every setting at its default, ready to edit; an existing file is never changed. Every key has a built-in default, so you can also cut the file down to just what you want to change; keys you leave out follow the defaults of newer versions. The defaults, with comments, are in `Settings.DEFAULTS` in `src/Settings.py`. For example:
 
 ```json
 {
@@ -227,7 +227,7 @@ A standalone Windows build, made with PyInstaller (`packaging/VaeSlide.spec`):
 .venv\Scripts\python -m PyInstaller packaging/VaeSlide.spec --noconfirm
 ```
 
-The app ends up in `dist\VaeSlide\`: run `VaeSlide.exe`, with `assets.json` and the optional `settings.json` next to it (start from the included `assets.example.json`). It takes the same options as above. It's a windowed app with no console, so it logs to `VaeSlide.log` next to the exe (rotated at 2 MB). `LICENSE` and `THIRD-PARTY-NOTICES.md` (the licenses of everything bundled with it) are copied in too.
+The app ends up in `dist\VaeSlide\`: run `VaeSlide.exe`, with `assets.json` next to it (start from the included `assets.example.json`). It writes a `settings.json` there on its first run. It takes the same options as above. It's a windowed app with no console, so it logs to `VaeSlide.log` next to the exe (rotated at 2 MB). `LICENSE` and `THIRD-PARTY-NOTICES.md` (the licenses of everything bundled with it) are copied in too.
 
 To smoke-test a build the way CI does (it starts the app headless for a few seconds and checks its log, version and files):
 

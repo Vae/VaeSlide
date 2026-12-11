@@ -14,7 +14,7 @@ VaeSlide / VaeScroll: a scrolling screensaver written in Python with PySide6. Im
 
 - Run from the repo root as a module: every import is written `from src.X import ...`.
 - `requirements.txt` pins only direct imports. It uses `PySide6-Essentials` and `PySide6-Addons`, not the `PySide6` meta-package, which would add the unused QtWebEngine and QtPdf. When importing a new Qt module, check which wheel ships it. `requirements-dev.txt` adds pytest, ruff and pyright.
-- Personal config is gitignored: `assets.json` (start from `assets.example.json`) and the optional `settings.json`. `.media_cache.json` and `crash.log` are generated, plus `VaeSlide.log` in a build. They all live in `AppPaths.app_dir()`: the repo root from source, next to the exe in a build. Look them up with `app_file()`, never relative to `__file__`. Shipped files such as the shaders stay next to the code.
+- Personal config is gitignored: `assets.json` (start from `assets.example.json`) and `settings.json`, which `main()` writes with every default when it's missing (`Settings.write_default_settings()`; nothing else writes it). `.media_cache.json` and `crash.log` are generated, plus `VaeSlide.log` in a build. They all live in `AppPaths.app_dir()`: the repo root from source, next to the exe in a build. Look them up with `app_file()`, never relative to `__file__`. Shipped files such as the shaders stay next to the code.
 
 ## Checks and CI
 

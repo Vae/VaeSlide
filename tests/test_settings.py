@@ -2,7 +2,8 @@ import json
 
 import pytest
 
-from src.Settings import Settings, SettingsSection, get_settings, reset_config_caches, section_config
+from src.Settings import (Settings, SettingsSection, get_settings, reset_config_caches, section_config,
+                          write_default_settings)
 
 
 def write_settings(tmp_path, data) -> Settings:
@@ -15,6 +16,26 @@ def test_missing_file_uses_defaults(tmp_path):
     settings = Settings(str(tmp_path / "nope.json"))
     assert settings.get("global speed") == Settings.DEFAULTS["global speed"]
     assert settings.section("tile maze").get("algorithm") == "random"
+
+
+def test_missing_file_is_written_with_the_defaults(tmp_path):
+    path = tmp_path / "new.json"
+    assert write_default_settings(str(path))
+    text = path.read_text(encoding="utf-8")
+    assert json.loads(text) == Settings.DEFAULTS
+    assert '\n  "tile swap seconds": [8.0, 12.0],\n' in text  # short lists stay on one line
+
+
+def test_an_existing_file_is_never_overwritten(tmp_path):
+    path = tmp_path / "new.json"
+    path.write_text("{broken", encoding="utf-8")
+    assert not write_default_settings(str(path))
+    assert path.read_text(encoding="utf-8") == "{broken"
+
+
+def test_failing_to_write_the_defaults_is_only_logged(tmp_path, caplog):
+    assert not write_default_settings(str(tmp_path / "no such folder" / "settings.json"))
+    assert "Could not write default settings" in caplog.text
 
 
 @pytest.mark.parametrize("contents", ["{not json", "[1, 2, 3]"])

@@ -11,7 +11,7 @@ assets
 __pycache__/
 .pytest_cache/
 
-# Personal config: copy assets.example.json to assets.json; settings.json is optional
+# Personal config: copy assets.example.json to assets.json; the app writes a missing settings.json
 assets.json
 settings.json
 

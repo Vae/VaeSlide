@@ -21,13 +21,19 @@ if ($productVersion -ne $version) { throw "VaeSlide.exe's file properties say ve
 # A windowed app: no console output, so the log file is what there is to check
 $log = Join-Path $Dist "VaeSlide.log"
 $generated = @("$log*", (Join-Path $Dist "crash.log"), (Join-Path $Dist ".media_cache.json"))
+# The app writes a settings.json if there isn't one; keep one that was already there
+$settings = Join-Path $Dist "settings.json"
+$hadSettings = Test-Path $settings
+if (-not $hadSettings) { $generated += $settings }
 Remove-Item $generated -ErrorAction SilentlyContinue
 $process = Start-Process $exe -ArgumentList "--quit-after", "5" -Wait -PassThru
 $text = if (Test-Path $log) { Get-Content $log -Raw } else { "" }
 Write-Output $text
+$wroteSettings = Test-Path $settings
 Remove-Item $generated -ErrorAction SilentlyContinue
 
 if ($process.ExitCode -ne 0) { throw "VaeSlide.exe exited with $($process.ExitCode)" }
+if (-not $wroteSettings) { throw "VaeSlide.exe wrote no settings.json" }
 if (-not $text) { throw "VaeSlide.exe wrote no VaeSlide.log" }
 if ($text -notmatch "VaeSlide $([regex]::Escape($version))") { throw "The log doesn't start with VaeSlide $version" }
 if ($text -match "Traceback|CRITICAL") { throw "VaeSlide.exe logged an error" }
