@@ -661,8 +661,13 @@ class ScrollWidgetMixin(_MixinBase):
 def _key_name(event: QKeyEvent) -> str:
     """e.g. "Escape" or "ControlModifier+C"."""
     key = event.key()
-    # A key Qt has no name for would just be called by its number
-    name = Qt.Key(key).name.removeprefix("Key_") if key in Qt.Key else f"unknown key {key}"
+    # For a number that isn't a key, PySide makes up a member named after the number, and
+    # whether `key in Qt.Key` is True for it depends on the Python version: go by the name
+    try:
+        name = Qt.Key(key).name or ""
+    except ValueError:
+        name = ""
+    name = name.removeprefix("Key_") if name.startswith("Key_") else f"unknown key {key}"
     modifiers = event.modifiers()
     held = [m.name or "" for m in Qt.KeyboardModifier
             if m not in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeyboardModifierMask) and m in modifiers]
