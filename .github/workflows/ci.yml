@@ -56,7 +56,8 @@ jobs:
         run: pyright --pythonpath "$((Get-Command python).Source)"
 
       - name: Tests
-        run: python -m pytest -rs
+        # -r replaces pytest's default summary (fE): list failures and errors at the end, then the skips
+        run: python -m pytest -rfEs
 
   # The packaged app (packaging/VaeSlide.spec), as a downloadable artifact of the run.
   # Only on master, version tags and manual runs, and only once the checks pass.
