@@ -145,10 +145,20 @@ class HorizontalStrip:
         tile = create_tile(meta_tile, x, self._height, self._ctx)
         if tile is not None:
             TileShaders.assign(tile)
+            self.request_detail(tile)
             if self.paused:
                 tile.set_paused(True)
                 self._paused_tiles.append(tile)
         return tile
+
+    def request_detail(self, tile: Tile, shown_height: Optional[float] = None) -> None:
+        """
+        Have the tile load content sharp enough to be shown `shown_height` px
+        tall (None = its own height), and for any shader that magnifies it.
+        """
+        scale = TileShaders.detail_scale(tile) if self._ctx.gpu else 1.0
+        height = round((shown_height or tile.height) * scale)
+        tile.set_detail_height(height if height > tile.height else None)
 
     # ------------------------------------------------------------------
     # Layout
@@ -226,6 +236,7 @@ class HorizontalStrip:
         x = self._tiles[0].x
         for tile in self._tiles:
             tile.set_height(height)
+            self.request_detail(tile)
             tile.x = x
             x += tile.width + self._gap_px
 

@@ -108,6 +108,16 @@ def _bind_previous() -> None:
         QOpenGLFramebufferObject.bindDefault()
 
 
+def texture_size(rect: QRectF, scale: float) -> QSize:
+    """
+    The size of a texture holding `rect` at `scale` device pixels per unit. The
+    scale is rounded up to steps of 1/SCALE_STEPS, so a zoom or spin (a new
+    scale every frame) doesn't reallocate every frame.
+    """
+    scale = math.ceil(scale * SCALE_STEPS - 1e-3) / SCALE_STEPS
+    return QSize(round(rect.width() * scale), round(rect.height() * scale))
+
+
 class TileTarget:
     """
     An offscreen framebuffer to draw into, so a shader can sample the result
@@ -160,9 +170,7 @@ class TileTarget:
         and the size match the last render, the texture is kept as it is.
         None always redraws.
         """
-        # Steps of 1/8, so a zoom or spin (a new scale every frame) doesn't reallocate every frame
-        scale = math.ceil(scale * SCALE_STEPS - 1e-3) / SCALE_STEPS
-        size = QSize(round(rect.width() * scale), round(rect.height() * scale))
+        size = texture_size(rect, scale)
         content = None if key is None else (key, size.width(), size.height(), rect.width(), rect.height())
         if content is not None and content == self._content and self._fbo is not None:
             return

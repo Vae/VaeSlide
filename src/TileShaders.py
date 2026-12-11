@@ -36,6 +36,7 @@ in "tile shaders" -> NAME.
 """
 
 import logging
+import math
 import random
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional, Type
@@ -85,6 +86,14 @@ class TileShader:
     def read_config(cls, section: SettingsSection) -> Any:
         """Validated settings from this shader's section; must have `enabled` and `chance`."""
         raise NotImplementedError
+
+    def detail(self) -> float:
+        """
+        How much larger than on screen the shader needs its input, >= 1: the
+        most it ever magnifies the picture. Keep it constant, because the tile's
+        content is loaded at this size (see detail_scale).
+        """
+        return 1.0
 
     def tick(self, tile: "Tile", now: float, centre_on_screen: bool) -> None:
         """Once per frame. `now` is time.monotonic(); `centre_on_screen` is True once the tile's middle is in view."""
@@ -266,6 +275,11 @@ def _picture_shaders(tile: "Tile") -> List[TileShader]:
     return [s for s in tile.shaders if s.active() and not isinstance(s, OverlayShader)]
 
 
+def detail_scale(tile: "Tile") -> float:
+    """How much larger than it's shown the tile should be loaded, for shaders that magnify it; 1.0 = no larger."""
+    return math.prod(s.detail() for s in _picture_shaders(tile))
+
+
 def paint_key(tile: "Tile") -> object:
     """Like Tile.content_key(), but for what tile.paint() draws: None while a shader is animating it."""
     return None if _picture_shaders(tile) else tile.content_key()
@@ -314,8 +328,21 @@ def _draw_gl(painter: QPainter, tile: "Tile", shaders: list) -> bool:
     if not state.visible():
         return True
 
+    # Each input is as large as the passes from there on need it: a shader that magnifies reads a
+    # larger one, and the ones after it work at the on-screen size again
+    scales = [state.scale * math.prod(s.detail() for s, _ in passes[i:]) for i in range(len(passes))]
+
+    def draw_at_origin(p: QPainter) -> None:
+        # Tiles are at fractional positions, where drawing into a texture would blur them by part of a pixel
+        x, tile.x = tile.x, 0.0
+        try:
+            tile.draw(p)
+        finally:
+            tile.x = x
+
     with GLContext.native_painting(painter) as gl:
-        passes[0][0]._input.render(gl, tile.draw, rect, state.scale, key=tile.content_key())
+        passes[0][0]._input.render(gl, draw_at_origin, QRectF(0.0, 0.0, tile.width, tile.height), scales[0],
+                                   key=tile.content_key())
         for index, (shader, program) in enumerate(passes):
             source = shader._input
 
@@ -326,8 +353,9 @@ def _draw_gl(painter: QPainter, tile: "Tile", shaders: list) -> bool:
                 shader.set_uniforms(p, tile)
 
             if index + 1 < len(passes):  # into the next shader's input
-                with passes[index + 1][0]._input.bound(gl, source.size):
-                    GLDrawing.draw_quad(gl, program, source.offscreen_state(rect), (source.texture_id,),
+                target = passes[index + 1][0]._input
+                with target.bound(gl, GLDrawing.texture_size(rect, scales[index + 1])):
+                    GLDrawing.draw_quad(gl, program, target.offscreen_state(rect), (source.texture_id,),
                                         set_uniforms)
             else:  # the last pass goes where the painter is drawing
                 GLDrawing.draw_quad(gl, program, state, (source.texture_id,), set_uniforms)

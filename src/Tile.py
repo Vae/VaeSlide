@@ -31,6 +31,7 @@ class MetaTile:
 class TileContext:
     """Shared services handed to every tile constructor by its strip."""
     asset_loader: Optional["AssetLoader"] = None  # background image loading (TileImage)
+    gpu: bool = False  # painting with OpenGL, so tile shaders run and can need larger content (detail_scale)
 
 
 class Tile:
@@ -137,8 +138,9 @@ class Tile:
 
     def set_detail_height(self, height: Optional[int]) -> None:
         """
-        A hint that the tile is being shown `height` px tall (zoomed in), so it
-        can draw from sharper content; None goes back to its own height. The
+        A hint that the tile is being shown `height` px tall (zoomed in, by the
+        tile focus or a shader), so it can draw from sharper content; None goes
+        back to its own height. Called by HorizontalStrip.request_detail. The
         tile still draws in its own rectangle; the painter does the scaling.
         """
 

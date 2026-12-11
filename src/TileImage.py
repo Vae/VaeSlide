@@ -126,7 +126,8 @@ class TileImage(Tile):
         assert ctx.asset_loader is not None, "image tiles need an AssetLoader in their TileContext"
         self._asset_loader = ctx.asset_loader
         self._pixmap: Optional[QPixmap] = None
-        # A sharper copy at the height the tile is zoomed to (set_detail_height), once loaded
+        # A sharper copy at the height the tile is zoomed to (set_detail_height), once loaded.
+        # Requested after the normal one, so the file is only decoded once
         self._detail_height: Optional[int] = None
         self._detail_pixmap: Optional[QPixmap] = None
         self._removed = False
@@ -148,7 +149,10 @@ class TileImage(Tile):
         if image is None:
             self.load_failed = True
             return
+        first = self._pixmap is None
         self._pixmap = QPixmap.fromImage(image)
+        if first:
+            self._request_detail()
 
     def is_ready(self) -> bool:
         return self._pixmap is not None
@@ -157,7 +161,13 @@ class TileImage(Tile):
         if height == self._detail_height:
             return
         self._detail_height = height
-        self._detail_pixmap = None
+        if height is None or height <= self._height:
+            self._detail_pixmap = None
+        elif self._pixmap is not None:
+            self._request_detail()  # keep drawing the previous copy, if any, until it arrives
+
+    def _request_detail(self) -> None:
+        height = self._detail_height
         if height is None or height <= self._height:
             return
 

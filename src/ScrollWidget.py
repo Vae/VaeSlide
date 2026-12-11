@@ -79,7 +79,7 @@ class ScrollWidgetMixin(_MixinBase):
         app.aboutToQuit.connect(self._asset_loader.shutdown)
 
         # Gap and swap settings come from strip_config() in HorizontalStrip.py
-        tile_ctx = TileContext(asset_loader=self._asset_loader)
+        tile_ctx = TileContext(asset_loader=self._asset_loader, gpu=self.RENDERER == "opengl")
         self._layers: List[ScrollLayer] = [
             ScrollLayer(cfg, tile_ctx) for cfg in (layers or load_layer_configs())
         ]
@@ -303,7 +303,7 @@ class ScrollWidgetMixin(_MixinBase):
         focus = TileFocus(tile, layer, self._screen_rect_at(position))
         for each in self._layers:
             each.pause(tile if each is layer else None)
-        tile.set_detail_height(round(focus.target.height()))
+        layer.layout.request_detail(tile, focus.target.height())
         self._backdrop.image = None
         self._focus = focus
 
@@ -313,7 +313,7 @@ class ScrollWidgetMixin(_MixinBase):
         if focus is None:
             return
         self._focus = None
-        focus.tile.set_detail_height(None)
+        focus.layer.layout.request_detail(focus.tile)
         for layer in self._layers:
             layer.resume()
         self._backdrop.image = None

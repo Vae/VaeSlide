@@ -4,11 +4,12 @@ The pan and zoom tile shader: a slow camera move inside the tile, the
 for how tile shaders run.
 """
 
+import math
 import random
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional, Tuple
 
-from src import GLShaders
+from src import GLDrawing, GLShaders
 from src.Settings import SettingsSection
 from src.TileShaders import TileShader, read_chance
 
@@ -53,6 +54,12 @@ class PanZoomShader(TileShader):
             seconds=max(1.0, section.get_number("seconds")),
             zoom=(min(2.0, max(1.0, lo)), min(2.0, max(1.0, hi))),
         )
+
+    def detail(self) -> float:
+        # The closest zoom, so the picture is sharp there. In the steps textures are sized in, so that a
+        # picture loaded at this size fills its texture pixel for pixel.
+        steps = GLDrawing.SCALE_STEPS
+        return math.ceil(max(self.zooms) * steps - 1e-3) / steps
 
     def tick(self, tile: "Tile", now: float, centre_on_screen: bool) -> None:
         if self.started is None:

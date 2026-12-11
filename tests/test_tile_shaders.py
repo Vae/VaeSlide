@@ -12,10 +12,12 @@ from typing import Any
 
 import pytest
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QImage
 
 import helpers
 from src import GLContext, TileShaders, Transitions
+from src.HorizontalStrip import HorizontalStrip, StripConfig
+from src.Tile import TileContext
 from src.TileShaderDevelop import DevelopShader
 from src.TileShaderHueRotate import HueRotateShader
 from src.TileShaderLightSweep import LightSweepShader
@@ -399,6 +401,59 @@ def test_pan_and_zoom_shows_a_corner(gl, use_settings, quad_type):
     image = gl_image(tile.paint)
     for x, y in QUADRANTS:
         assert close(colour(image, x, y), (255, 0, 0))
+
+
+@pytest.mark.parametrize("gpu, expected", [(True, 138), (False, None)])
+def test_tiles_load_enough_detail_for_pan_and_zoom(use_settings, quad_type, gpu, expected):
+    """Closest zoom 1.3, rounded up to the 1/8 steps of texture sizes: 1.375. Without GL nothing is magnified."""
+    use_settings({"tile shaders": {**every_shader(chance=0.0), "pan and zoom": {"chance": 1.0, "zoom": 1.3}}})
+    heights = {}
+    quad_type.set_detail_height = lambda self, height: heights.__setitem__(self, height)
+    strip = HorizontalStrip(TileContext(gpu=gpu), StripConfig(gap_px=0, swap_seconds=(0, 0), swap_edge_margin=0))
+    strip.set_meta_tiles([meta("a", type="quads")])
+    strip.resize(300, 100)
+    assert [heights[t] for t in strip.tiles] == [expected] * len(strip.tiles)
+    strip.request_detail(strip.tiles[0], 200)  # zoomed in by a click as well
+    assert heights[strip.tiles[0]] == (275 if gpu else 200)
+    strip.resize(300, 200)
+    assert heights[strip.tiles[0]] == (275 if gpu else None)
+
+
+def test_pan_and_zoom_magnifies_a_larger_texture(gl, use_settings, quad_type):
+    """Its input has the pixels for the closest zoom, and the shader after it works at the on-screen size."""
+    tile = quads(quad_type)
+    tile.shaders = [pan_zoom(1.5), hue(0.0)]
+    sizes = []
+
+    def paint(painter):
+        tile.paint(painter)
+        sizes.extend((s._input.size.width(), s._input.size.height()) for s in tile.shaders)
+
+    gl_image(paint)
+    assert sizes[:2] == [(W * 3 // 2, H * 3 // 2), (W, H)]
+
+
+def test_shaded_tiles_stay_sharp_at_fractional_positions(gl, use_settings, quad_type):
+    """The texture holds the tile's exact pixels wherever it is on the strip."""
+    tile = quads(quad_type)
+
+    def stripes(painter):
+        for i in range(0, W, 2):
+            painter.fillRect(QRectF(tile.x + i, 0, 1, H), QColor("white"))
+
+    tile.draw, tile.x = stripes, X + 0.5
+    tile.shaders = [hue(0.0)]
+    content = []
+
+    def paint(painter):
+        tile.paint(painter)
+        with GLContext.native_painting(painter):
+            content.append(tile.shaders[0]._input._fbo.toImage())
+
+    gl_image(paint)
+    assert tile.x == X + 0.5
+    row = pixels(content[0].convertToFormat(QImage.Format.Format_ARGB32))[H // 2, :, 0]
+    assert set(row[0::2]) == {255} and set(row[1::2]) == {0}
 
 
 def test_develop_starts_as_blocks(gl, use_settings, quad_type):

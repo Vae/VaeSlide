@@ -18,6 +18,7 @@ from src.AssetLoader import AssetLoader
 from src.ImageCache import PURGE_TIMEOUT, ImageCache
 from src.Tile import TileContext
 from src.TileImage import TileImage
+from src.TileVideo import TileVideo
 from tests.helpers import meta
 
 
@@ -342,3 +343,31 @@ def test_image_tile_set_height_to_the_same_height_does_not_reload(make_loader, w
     loader.request_scaled_image = lambda *args, **kwargs: requests.append(args)
     tile.set_height(50)
     assert requests == []
+
+
+def test_image_tile_loads_its_detail_after_the_normal_copy_and_keeps_it_until_replaced(make_loader, write_image):
+    loader = make_loader(threads=1)
+    tile = image_tile(loader, write_image(), h=50)
+    tile.set_detail_height(70)
+    deliver_until(loader, tile.is_ready)
+    deliver_until(loader, lambda: tile._detail_pixmap is not None)
+    assert tile._pixmap.height() == 50 and tile._detail_pixmap.height() == 70
+    tile.set_detail_height(90)
+    assert tile._detail_pixmap.height() == 70  # no drop in quality while the next one loads
+    deliver_until(loader, lambda: tile._detail_pixmap.height() == 90)
+    tile.set_detail_height(None)
+    assert tile._detail_pixmap is None
+
+
+@pytest.mark.parametrize("detail, frame_height, expected", [
+    (None, 400, 50),   # scaled to the tile
+    (60, 100, 100),    # zoomed in: kept as it is,
+    (60, 400, 120),    # but at most twice the height it's shown at
+])
+def test_video_frames_are_larger_while_zoomed_in(qapp, detail, frame_height, expected):
+    video = TileVideo.__new__(TileVideo)  # no player needed
+    video.meta_tile, video._height = meta("v", 200, 100), 50
+    video.set_detail_height(detail)
+    image = QImage(2 * frame_height, frame_height, QImage.Format.Format_ARGB32)
+    video.process_frame(SimpleNamespace(isValid=lambda: True, toImage=lambda: image))
+    assert (video.scaled_img.width(), video.scaled_img.height()) == (2 * expected, expected)

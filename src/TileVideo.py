@@ -145,8 +145,8 @@ class TileVideo(Tile):
         self._videoFilePath = video_filename
 
         self.scaled_img = QImage()
-        # While zoomed in (set_detail_height), frames are kept at full size and scaled when drawn
-        self._detail = False
+        # While zoomed in (set_detail_height), frames are kept larger and scaled smoothly when drawn
+        self._detail_height: Optional[int] = None
         self.player = QMediaPlayer()
 
         # Set up the video sink to intercept frames
@@ -180,8 +180,15 @@ class TileVideo(Tile):
                 return
 
             target_size = QtCore.QSize(self.width, self._height)
-            if self._detail or img.size() == target_size:
-                # If the dimensions match, avoid the expensive scaling operation
+            keep = img.size() == target_size
+            if self._detail_height is not None:
+                # Up to twice the height it's shown at: drawing smooths that, but a 4K frame in a
+                # small tile would cost a large upload for nothing
+                height = 2 * self._detail_height
+                target_size = QtCore.QSize(round(height * self.width / self._height), height)
+                keep = img.height() <= height
+            if keep:
+                # Avoid the expensive scaling operation
                 self.scaled_img = img
             else:
                 # Use FastTransformation to reduce CPU load during scaling
@@ -277,7 +284,7 @@ class TileVideo(Tile):
             self.player.play()
 
     def set_detail_height(self, height: Optional[int]) -> None:
-        self._detail = height is not None
+        self._detail_height = height
 
     def draw(self, painter: QPainter) -> None:
         if self.scaled_img is None or self.scaled_img.isNull():
@@ -285,7 +292,7 @@ class TileVideo(Tile):
         if self.scaled_img.height() == self._height:
             painter.drawImage(int(self.x), 0, self.scaled_img)
         else:
-            # A full-size frame while zoomed in (set_detail_height)
+            # A larger frame while zoomed in (set_detail_height)
             painter.drawImage(QtCore.QRect(int(self.x), 0, self.width, self._height), self.scaled_img)
 
     def removed(self):
