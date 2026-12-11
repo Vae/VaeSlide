@@ -128,57 +128,83 @@ def test_section_config_caches_until_reset(use_settings):
 # ----------------------------------------------------------------------
 # "layers"
 # ----------------------------------------------------------------------
-def test_layers_parse_speed_overlap_and_pools(caplog):
+def invalid_layers(layers):
+    """The SettingsError's lines for these "layers", which must have none that are valid."""
+    from src.ScrollLayer import parse_layer_configs
+    from src.Settings import SettingsError
+    with pytest.raises(SettingsError) as error:
+        parse_layer_configs(layers)
+    return str(error.value).splitlines()
+
+
+def test_layers_parse_speed_overlap_and_pools():
     from src.ScrollLayer import LayerConfig, parse_layer_configs
     layers = parse_layer_configs([
         {"speed": 0.5},
         {"speed": 2, "overlap": 0.1, "pool": " front "},
         {"speed": 1, "pool": ["back", " front", "back"]},  # several pools, each kept once
-        {"speed": 1, "pool": ""},          # invalid pools: the layer is skipped with an error
-        {"speed": 1, "pool": []},
-        {"speed": 1, "pool": ["back", 3]},
-        {"overlap": 0.1},                  # no speed
-        "not an object",
     ])
     assert layers == [LayerConfig(speed=0.5), LayerConfig(speed=2.0, overlap=0.1, pools=("front",)),
                       LayerConfig(speed=1.0, pools=("back", "front"))]
-    assert caplog.text.count("Skipping invalid layer") == 5
-    assert caplog.text.count("\"pool\" must be a pool name or a non-empty list of them") == 3
 
 
-def test_layers_parse_types(caplog):
+def test_invalid_layers_are_all_reported():
+    lines = invalid_layers([
+        {"speed": 1},                      # valid, but the others stop the app
+        {"speed": 1, "pool": ""},
+        {"speed": 1, "pool": []},
+        {"speed": 1, "pool": ["back", 3]},
+        {"overlap": 0.1},                  # no speed
+        {"speed": "fast"},
+        "not an object",
+    ])
+    assert [line.split(" in settings.json")[0] for line in lines] == [f"Invalid layer {i}" for i in range(1, 7)]
+    assert sum("\"pool\" must be a pool name or a non-empty list of them" in line for line in lines) == 3
+    assert lines[3].endswith("missing 'speed'")
+
+
+def test_layers_parse_types():
     from src.ScrollLayer import LayerConfig, parse_layer_configs
     layers = parse_layer_configs([
         {"speed": 1, "types": ["image", " video "]},
         {"speed": 1, "types": []},           # allowed: the layer shows nothing (warned when built)
         {"speed": 1},
-        {"speed": 1, "types": "image"},      # invalid: not a list
-        {"speed": 1, "types": ["image", 3]},  # invalid: not all names
     ])
     assert [layer.types for layer in layers] == [("image", "video"), (), None]
     assert layers[0] == LayerConfig(speed=1.0, types=("image", "video"))
-    assert caplog.text.count("\"types\" must be a list of tile type names") == 2
 
 
-def test_layers_must_be_a_list(caplog):
-    from src.ScrollLayer import parse_layer_configs
-    assert parse_layer_configs({"speed": 1}) == []
-    assert "must be a list" in caplog.text
+def test_invalid_layer_types_list_the_valid_ones():
+    lines = invalid_layers([
+        {"speed": 1, "types": "image"},          # not a list
+        {"speed": 1, "types": ["image", 3]},     # not all names
+        {"speed": 1, "types": ["image", "imgae", "vidoe"]},  # misspelled
+    ])
+    assert len(lines) == 3 and all(line.endswith("Valid tile types: 'image', 'video', 'maze', '3d pipes'.") for line in lines)
+    assert sum("\"types\" must be a list of tile type names" in line for line in lines) == 2
+    assert "\"types\" has unknown tile type(s) 'imgae', 'vidoe'." in lines[2]
 
 
-def test_layers_parse_height(caplog):
+@pytest.mark.parametrize("layers", [{"speed": 1}, [], None, "layers"])
+def test_layers_must_be_a_list_of_at_least_one(layers):
+    assert invalid_layers(layers) == [f"Setting \"layers\" must be a list of at least one layer, got {layers!r}."]
+
+
+def test_layers_parse_height():
     from src.ScrollLayer import parse_layer_configs
     layers = parse_layer_configs([
         {"speed": 1, "height": 0.75},
         {"speed": 1, "height": 1},
         {"speed": 1},
-        {"speed": 1, "height": 0},      # invalid: the layer is skipped with an error
+    ])
+    assert [layer.height for layer in layers] == [0.75, 1.0, None]
+    lines = invalid_layers([
+        {"speed": 1, "height": 0},
         {"speed": 1, "height": 75},     # a percentage, not a fraction
         {"speed": 1, "height": "25%"},
         {"speed": 1, "height": True},
     ])
-    assert [layer.height for layer in layers] == [0.75, 1.0, None]
-    assert caplog.text.count("\"height\" must be a fraction of the screen height") == 4
+    assert len(lines) == 4 and all("\"height\" must be a fraction of the screen height" in line for line in lines)
 
 
 # ----------------------------------------------------------------------

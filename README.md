@@ -186,6 +186,8 @@ Settings are in `settings.json` in the repo root. If there isn't one, the app wr
 }
 ```
 
+An invalid `"mode"`, `"layers"`, `"pool"` or `"types"`, such as `"types": "image"` instead of `["image"]` or a misspelled type, stops the app at startup. The log says what's wrong with each one, and lists the valid tile types. A pool name that no `assets.json` source has is only a warning.
+
 Each layer can have a `"height"`, the fraction of the screen height it takes: in the example above, the back layer takes 75% and the front layer gets the rest. Layers without a `"height"` share whatever is left equally, so with none set every layer gets the same share. If the heights don't fill the screen exactly (for example `0.3` and `0.1`), they're scaled until they do, and a warning is logged. An `"overlap"` makes a layer cover the bottom of the one behind it, and the layers' heights grow so the stack still fills the screen.
 
 #### Single mode

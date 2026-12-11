@@ -6,6 +6,8 @@ from PySide6.QtGui import QPainter
 
 from src.Tile import MetaTile, Tile, TileContext
 from src.HorizontalStrip import HorizontalStrip, StripConfig
+from src.Settings import SettingsError
+from src.TileTypes import TILE_TYPES
 
 logger = logging.getLogger(__name__)
 
@@ -59,12 +61,20 @@ def parse_pools(pool: Any) -> Optional[Tuple[str, ...]]:
 
 
 def parse_types(types: Any) -> Optional[Tuple[str, ...]]:
-    """A "types" setting, a list of tile types, as a tuple; None if it isn't set. ValueError if it's invalid."""
+    """
+    A "types" setting, a list of tile types, as a tuple; None if it isn't set.
+    ValueError if it's invalid or names a type that doesn't exist; the message lists the valid ones.
+    """
     if types is None:
         return None
+    valid = f"Valid tile types: {', '.join(map(repr, TILE_TYPES))}."
     if not (isinstance(types, list) and all(_is_name(t) for t in types)):
-        raise ValueError(f"\"types\" must be a list of tile type names, got {types!r}")
-    return tuple(t.strip() for t in types)
+        raise ValueError(f"\"types\" must be a list of tile type names, got {types!r}. {valid}")
+    names = tuple(t.strip() for t in types)
+    unknown = [t for t in names if t not in TILE_TYPES]
+    if unknown:
+        raise ValueError(f"\"types\" has unknown tile type(s) {', '.join(map(repr, unknown))}. {valid}")
+    return names
 
 
 def _is_name(value: object) -> bool:
@@ -115,21 +125,24 @@ def layer_heights(configs: List[LayerConfig]) -> List[float]:
 
 def parse_layer_configs(raw: Any) -> List[LayerConfig]:
     """
-    Convert the "layers" list from settings.json into LayerConfigs.
-    Invalid entries are skipped with an error.
+    Convert the "layers" list from settings.json into LayerConfigs. Raises
+    SettingsError, with a line per problem, if it isn't a non-empty list of valid layers.
     """
-    if not isinstance(raw, list):
-        logger.error("\"layers\" in settings.json must be a list, got %r.", type(raw).__name__)
-        return []
+    if not isinstance(raw, list) or not raw:
+        raise SettingsError(f"Setting \"layers\" must be a list of at least one layer, got {raw!r}.")
 
-    configs = []
+    configs, problems = [], []
     for i, entry in enumerate(raw):
         try:
             if not isinstance(entry, dict):
                 raise TypeError("entry must be an object")
             configs.append(LayerConfig.from_dict(entry))
-        except (KeyError, TypeError, ValueError) as e:
-            logger.error("Skipping invalid layer %d in settings.json (%r): %s", i, entry, e)
+        except KeyError as e:
+            problems.append(f"Invalid layer {i} in settings.json ({entry!r}): missing {e}")
+        except (TypeError, ValueError) as e:
+            problems.append(f"Invalid layer {i} in settings.json ({entry!r}): {e}")
+    if problems:
+        raise SettingsError("\n".join(problems))
     return configs
 
 

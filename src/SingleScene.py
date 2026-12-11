@@ -23,7 +23,7 @@ from PySide6.QtGui import QColor, QPainter
 from src import TileShaders, Transitions
 from src.AssetPicker import AssetPicker
 from src.ScrollLayer import parse_pools, parse_types
-from src.Settings import get_settings, section_config
+from src.Settings import SettingsError, get_settings, section_config
 from src.Stopwatch import timed
 from src.Tile import MetaTile, Tile, TileContext
 from src.TileTypes import create_tile
@@ -44,17 +44,16 @@ class SingleConfig:
 
 @section_config
 def single_config() -> SingleConfig:
-    """Validated "single mode" settings, read once."""
+    """
+    Validated "single mode" settings, read once. An invalid "pool" or "types"
+    raises SettingsError: falling back to everything would show what they were set to keep out.
+    """
     section = get_settings().section(SETTINGS_SECTION)
-    pools = types = None
     try:
         pools = parse_pools(section.get("pool"))
-    except ValueError as e:
-        logger.error("Setting \"%s.pool\": %s. Showing every asset.", SETTINGS_SECTION, e)
-    try:
         types = parse_types(section.get("types"))
     except ValueError as e:
-        logger.error("Setting \"%s.types\": %s. Showing every type.", SETTINGS_SECTION, e)
+        raise SettingsError(f"Setting \"{SETTINGS_SECTION}\": {e}") from e
     return SingleConfig(pools=pools, types=types, seconds=section.get_range("seconds"),
                         video_max_seconds=section.get_number("video max seconds"))
 

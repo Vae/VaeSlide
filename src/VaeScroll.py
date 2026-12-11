@@ -36,7 +36,7 @@ from src.AssetScanner import read_asset_sources
 from src.MediaCache import MediaCache
 from src.ScrollWidget import MODES, EndlessScrollWidget, ScrollWidgetMixin
 from src.ScrollWidgetGL import GLEndlessScrollWidget, opengl_available
-from src.Settings import get_settings, write_default_settings
+from src.Settings import SettingsError, get_settings, write_default_settings
 from src.Version import VERSION
 
 logger = logging.getLogger(__name__)
@@ -98,8 +98,14 @@ def main() -> None:
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(True)
 
-    widget = create_widget(args.renderer, fullscreen=not args.window, speed_scale=args.speed,
-                           frame_stats=args.frame_stats, mode=args.mode)
+    try:
+        widget = create_widget(args.renderer, fullscreen=not args.window, speed_scale=args.speed,
+                               frame_stats=args.frame_stats, mode=args.mode)
+    except SettingsError as e:
+        for line in str(e).splitlines():
+            logger.error("%s", line)
+        logger.info("Exiting: settings.json needs fixing first.")
+        sys.exit(1)
 
     # Asset folders from assets.json (missing and "#"-disabled folders are skipped), then procedural types
     widget.build_layers(load_asset_pools(read_asset_sources(), MediaCache(DEFAULT_MEDIA_CACHE_PATH)))

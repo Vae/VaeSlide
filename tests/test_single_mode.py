@@ -8,6 +8,7 @@ from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QColor, QMouseEvent
 
 import src.SingleScene as single_module
+from src.Settings import SettingsError
 from src import ScrollWidget, VaeScroll
 from src.AssetLibrary import AssetPools
 from src.ScrollWidget import EndlessScrollWidget
@@ -59,24 +60,57 @@ def name(scene):
 # ----------------------------------------------------------------------
 # Settings
 # ----------------------------------------------------------------------
-def test_config_defaults_and_pools(use_settings, caplog):
+def test_config_defaults_and_pools(use_settings):
     assert single_config() == SingleConfig(None, None, (8.0, 12.0), 300.0)
     use_settings({"single mode": {"pool": ["a", "b"], "types": ["image"], "seconds": 3}})
     assert single_config() == SingleConfig(("a", "b"), ("image",), (3.0, 3.0), 300.0)
     use_settings({"single mode": {"pool": "a"}})
     assert single_config().pools == ("a",)
-    use_settings({"single mode": {"pool": 5, "types": "image"}})
-    assert single_config().pools is None and single_config().types is None
-    assert "single mode.pool" in caplog.text and "single mode.types" in caplog.text
 
 
-def test_invalid_mode_falls_back_to_scrolling(use_settings, caplog):
+@pytest.mark.parametrize("types", ["image", [""], ["image", 3], ["image", "imgae"]])
+def test_invalid_types_list_every_type_and_stop(use_settings, types):
+    use_settings({"single mode": {"types": types}})
+    with pytest.raises(SettingsError) as error:
+        single_config()
+    message = str(error.value)
+    assert message.startswith("Setting \"single mode\": \"types\" ")
+    assert message.endswith("Valid tile types: 'image', 'video', 'maze', '3d pipes'.")
+
+
+@pytest.mark.parametrize("pool", [5, "", [], ["a", 3]])
+def test_an_invalid_pool_stops(use_settings, pool):
+    use_settings({"single mode": {"pool": pool}})
+    with pytest.raises(SettingsError, match="Setting \"single mode\": \"pool\" must be a pool name"):
+        single_config()
+
+
+@pytest.mark.parametrize("settings, errors", [
+    ({"mode": "single", "single mode": {"types": "image"}}, ["Valid tile types: 'image', 'video', 'maze', '3d pipes'."]),
+    ({"mode": "slideshow"}, ["Setting \"mode\" must be one of"]),
+    ({"layers": [{"speed": 1, "types": ["imgae"]}, {"overlap": 0.1}]}, ["Invalid layer 0", "Invalid layer 1"]),
+])
+def test_main_exits_on_invalid_settings(qapp, use_settings, monkeypatch, caplog, settings, errors):
+    use_settings(settings)
+    monkeypatch.setattr(VaeScroll.sys, "argv", ["VaeSlide", "--window"])
+    monkeypatch.setattr(VaeScroll.Diagnostics, "install", lambda **kwargs: None)
+    monkeypatch.setattr(VaeScroll, "write_default_settings", lambda: False)
+    monkeypatch.setattr(VaeScroll, "QApplication", lambda argv: qapp)
+    with caplog.at_level(logging.INFO), pytest.raises(SystemExit) as exited:
+        VaeScroll.main()
+    assert exited.value.code == 1
+    logged = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(logged) == len(errors) and all(e in line for e, line in zip(errors, logged, strict=True))
+    assert "Exiting: settings.json needs fixing first." in caplog.text
+
+
+def test_an_invalid_mode_stops(use_settings):
     assert ScrollWidget.load_mode() == "scrolling"
     use_settings({"mode": "single"})
     assert ScrollWidget.load_mode() == "single"
     use_settings({"mode": ["single"]})
-    assert ScrollWidget.load_mode() == "scrolling"
-    assert "Setting \"mode\"" in caplog.text
+    with pytest.raises(SettingsError, match="Setting \"mode\" must be one of 'scrolling', 'single', got \\['single'\\]"):
+        ScrollWidget.load_mode()
 
 
 # ----------------------------------------------------------------------

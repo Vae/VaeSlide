@@ -21,7 +21,7 @@ from src.FrameStats import FrameStats
 from src.GlobalEffects import GlobalEffects
 from src.ImageCache import ImageCache
 from src.ScrollLayer import LayerConfig, ScrollLayer, layer_heights, parse_layer_configs
-from src.Settings import Settings, get_settings
+from src.Settings import SettingsError, get_settings
 from src.SingleScene import SingleScene
 from src.Stopwatch import begin_frame, timed
 from src.Tile import MetaTile, Tile, TileContext
@@ -34,22 +34,16 @@ MODES = ("scrolling", "single")  # the "mode" setting
 
 
 def load_mode() -> str:
-    """The "mode" setting, falling back to the default if it's invalid."""
+    """The "mode" setting. SettingsError if it's invalid."""
     mode = get_settings().get("mode")
     if mode not in MODES:
-        default = Settings.DEFAULTS["mode"]
-        logger.error("Setting \"mode\" must be one of %s, got %r. Using %r.", list(MODES), mode, default)
-        return default
+        raise SettingsError(f"Setting \"mode\" must be one of {', '.join(map(repr, MODES))}, got {mode!r}.")
     return mode
 
 
 def load_layer_configs() -> List[LayerConfig]:
-    """Layer configs from settings.json, falling back to the built-in defaults."""
-    configs = parse_layer_configs(get_settings().get("layers"))
-    if not configs:
-        logger.error("No valid layers in settings.json; using default layers.")
-        configs = parse_layer_configs(Settings.DEFAULTS["layers"])
-    return configs
+    """Layer configs from settings.json. SettingsError if they're invalid."""
+    return parse_layer_configs(get_settings().get("layers"))
 
 
 # The type checker should see the mixin as a QWidget, because it calls QWidget methods.

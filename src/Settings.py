@@ -14,6 +14,10 @@ T = TypeVar("T")
 DEFAULT_SETTINGS_PATH = app_file("settings.json")
 
 
+class SettingsError(Exception):
+    """A setting too wrong to run with: main() logs the message and exits."""
+
+
 class SettingsSection:
     """
     Read access to one level of settings: the top level, or a nested dict
@@ -84,6 +88,8 @@ class Settings(SettingsSection):
     DEFAULTS: ClassVar[dict[str, Any]] = {
         # "scrolling": the layers below. "single": one tile at a time, filling the screen ("single mode" section)
         "mode": "scrolling",
+        # An invalid "mode", "layers", "pool" or "types" stops the app with a logged error, rather than
+        # fall back to showing something else; other invalid values fall back to their defaults
         "archive on middle click": True,
         "archive directory": None,  # must be set in settings.json for archiving to work
         "global speed": 1.0,  # multiplier applied to every layer's speed
@@ -127,7 +133,8 @@ class Settings(SettingsSection):
         # A right click changes to another asset right away.
         "single mode": {
             # Show only the assets.json sources with this pool (a name or a list of names), plus
-            # mazes and pipes, and only these tile types, like a layer's. None = all of them
+            # mazes and pipes, and only these tile types ("image", "video", "maze", "3d pipes"), like a
+            # layer's. None = all of them
             "pool": None,
             "types": None,
             # [min, max] seconds a tile stays between transitions; max <= 0 = until a right click.

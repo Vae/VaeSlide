@@ -112,6 +112,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 
 ### Settings
 - Every key needs a default in `Settings.DEFAULTS`, so a missing or partial file still works. Read numbers with `get_number(key, cast)` and ranges with `get_range(key)`; both fall back to the default when a value is invalid.
+- Settings that choose what is shown (`"mode"`, `"layers"`, and a `"pool"` or `"types"`) don't fall back: an invalid one raises `SettingsError`, and `main()` logs each line of its message and exits with code 1. Falling back would show what the setting was meant to keep out. Say what's valid in the message when there's a fixed set, as `parse_types` does. A pool name no `assets.json` source has is only warned about, since a pool's folders may be disabled with `#`.
 - A module's settings live in a section (e.g. `"tile video"`). The module names it in `SETTINGS_SECTION` and reads it through one `@section_config` accessor that returns a frozen, validated dataclass (e.g. `video_config()`). `reset_config_caches()` clears every accessor's cache.
 
 ### Drawing, transitions and shaders
