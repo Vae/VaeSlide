@@ -475,13 +475,23 @@ class ScrollWidgetMixin(_MixinBase):
     # The key pressed with them still quits (Tab doesn't arrive: Windows takes Alt+Tab).
     MODIFIER_KEYS = frozenset({Qt.Key.Key_Alt, Qt.Key.Key_AltGr, Qt.Key.Key_Control, Qt.Key.Key_Shift,
                                Qt.Key.Key_Meta, Qt.Key.Key_Super_L, Qt.Key.Key_Super_R})
+    # Media and volume keys, meant for whatever is playing music: Windows acts on them, the slideshow
+    # ignores them. Not the keyboard's Pause/Break key, an ordinary key that quits
+    MEDIA_KEYS = frozenset({
+        Qt.Key.Key_VolumeDown, Qt.Key.Key_VolumeUp, Qt.Key.Key_VolumeMute,
+        Qt.Key.Key_MediaPlay, Qt.Key.Key_MediaPause, Qt.Key.Key_MediaTogglePlayPause, Qt.Key.Key_MediaStop,
+        Qt.Key.Key_MediaPrevious, Qt.Key.Key_MediaNext, Qt.Key.Key_MediaLast, Qt.Key.Key_MediaRecord, Qt.Key.Key_Play,
+        Qt.Key.Key_AudioRewind, Qt.Key.Key_AudioRepeat, Qt.Key.Key_AudioRandomPlay, Qt.Key.Key_AudioCycleTrack,
+        Qt.Key.Key_BassBoost, Qt.Key.Key_BassUp, Qt.Key.Key_BassDown, Qt.Key.Key_TrebleUp, Qt.Key.Key_TrebleDown,
+        Qt.Key.Key_MicMute, Qt.Key.Key_MicVolumeUp, Qt.Key.Key_MicVolumeDown, Qt.Key.Key_LaunchMedia,
+    })
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         """
         Minus (either one) rolls the tile under the cursor back. A modifier key
-        alone does nothing. Any other key quits.
+        alone, or a media or volume key, does nothing. Any other key quits.
         """
-        if event.key() in self.MODIFIER_KEYS:
+        if event.key() in self.MODIFIER_KEYS or event.key() in self.MEDIA_KEYS:
             return
         if event.key() == Qt.Key.Key_Minus:
             with timed("key"):

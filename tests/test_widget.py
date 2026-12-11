@@ -382,3 +382,18 @@ def test_losing_focus_minimises_only_fullscreen(widget, monkeypatch, fullscreen,
     monkeypatch.setattr("src.ScrollWidget.QTimer.singleShot", lambda ms, fn: fn())
     widget.changeEvent(QEvent(QEvent.Type.ActivationChange))
     assert len(minimised) == expected
+
+
+@pytest.mark.parametrize("key", [Qt.Key.Key_VolumeUp, Qt.Key.Key_VolumeDown, Qt.Key.Key_VolumeMute,
+                                 Qt.Key.Key_MediaTogglePlayPause, Qt.Key.Key_MediaPlay, Qt.Key.Key_MediaPause,
+                                 Qt.Key.Key_MediaStop, Qt.Key.Key_MediaNext, Qt.Key.Key_MediaPrevious])
+def test_media_keys_do_not_quit(exits, key):
+    w, reasons = exits
+    w.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier))
+    assert reasons() == []
+
+
+def test_the_pause_break_key_still_quits(exits):
+    w, reasons = exits
+    w.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Pause, Qt.KeyboardModifier.NoModifier))
+    assert reasons() == ["Exiting: key pressed (Pause)."]
