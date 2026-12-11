@@ -262,6 +262,23 @@ def test_rolling_back_to_a_missing_file_skips_it(fake, clock):
     assert name(scene) == seen[0]
 
 
+def test_freeze_stops_the_clock_and_the_tiles(fake, clock):
+    fake.paused = False
+    fake.set_paused = lambda self, paused: setattr(self, "paused", paused)
+    scene = make_scene([meta("tall"), meta("wide")])
+    run(scene, clock, 0.3)
+    first = scene.tile
+    scene.freeze()
+    assert first.paused and scene.frozen
+    clock.now += 1000.0
+    scene.thaw()
+    assert not first.paused
+    run(scene, clock, 4.0)
+    assert scene.tile is first  # the time away didn't count
+    run(scene, clock, 1.5)
+    assert scene.tile is not first
+
+
 def test_no_history(fake, clock):
     scene = make_scene([meta(f"m{i}") for i in range(4)], seconds=(1.0, 1.0), history=0)
     shown(scene, clock, 3)

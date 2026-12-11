@@ -22,6 +22,7 @@ from PySide6.QtGui import QColor, QPainter
 
 from src import TileShaders, Transitions
 from src.AssetPicker import AssetPicker
+from src.FrameClock import FreezableClock
 from src.ScrollLayer import parse_pools, parse_types
 from src.Settings import SettingsError, get_settings, section_config
 from src.Stopwatch import timed
@@ -123,6 +124,8 @@ class SingleScene:
         self._retry_at = 0.0
         self._shown_since: Optional[float] = None  # when the tile was fully in view: its transition had ended
         self._stay = 0.0                           # seconds it stays from then
+        self._time = FreezableClock(lambda: time.monotonic())  # stands still while frozen (see freeze)
+        self._frozen_tiles: List[Tile] = []
 
     # ------------------------------------------------------------------
     # Setup
@@ -147,6 +150,7 @@ class SingleScene:
 
     def removed(self) -> None:
         """Discard every tile. The next tick starts again with a new one."""
+        self._frozen_tiles = []  # being discarded: don't start them again on thaw()
         self._drop_pending()
         tile, self.tile = self.tile, None
         if tile is not None:
@@ -159,7 +163,7 @@ class SingleScene:
         """Once per frame."""
         if self._width <= 0 or self._height <= 0:
             return
-        now = time.monotonic()
+        now = self._time()
         tile = self.tile
         if tile is not None:
             with timed("animate tile", tile.describe):
@@ -178,7 +182,7 @@ class SingleScene:
     def next_tile(self) -> bool:
         """Change to another asset as soon as it has loaded. False if there is none."""
         if self.pending is None:
-            self._request(time.monotonic())
+            self._request(self._time())
         return self.pending is not None
 
     def roll_back(self) -> bool:
@@ -203,13 +207,37 @@ class SingleScene:
             return False
         history = base.history[:-1]
         self._drop_pending()  # a change on its way, or a rollback this one goes past
-        if not self._load(meta_tile, time.monotonic()):
+        if not self._load(meta_tile, self._time()):
             return False
         assert self.pending is not None  # _load() set it
         self.pending.history = history
         self._rolling_back = True
         logger.info("Rolling back %s to %s.", tile.meta_tile.resource_filename, meta_tile.resource_filename)
         return True
+
+    def freeze(self) -> None:
+        """Stop the clock and pause every tile, while the window is minimised; thaw() carries on from there."""
+        if self._time.frozen:
+            return
+        self._time.freeze()
+        tile = self.tile
+        self._frozen_tiles = [t for t in (tile, tile.transition.old if tile and tile.transition else None,
+                                          self.pending) if t is not None]
+        for each in self._frozen_tiles:
+            each.set_paused(True)
+
+    def thaw(self) -> None:
+        """Undo freeze()."""
+        if not self._time.frozen:
+            return
+        self._time.thaw()
+        for each in self._frozen_tiles:
+            each.set_paused(False)
+        self._frozen_tiles = []
+
+    @property
+    def frozen(self) -> bool:
+        return self._time.frozen
 
     def _is_due(self, tile: Tile, now: float) -> bool:
         """True once the tile has been shown long enough, and is done with what it was doing."""

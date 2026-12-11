@@ -9,7 +9,7 @@ from PySide6.QtGui import QPainter
 
 from src import TileShaders, Transitions
 from src.AssetPicker import AssetPicker
-from src.FrameClock import REFERENCE_FPS
+from src.FrameClock import REFERENCE_FPS, FreezableClock
 from src.Settings import get_settings, section_config
 from src.Stopwatch import timed
 from src.Tile import MetaTile, Tile, TileContext
@@ -117,6 +117,9 @@ class HorizontalStrip:
         self._paused_at: Optional[float] = None
         self._keep: Optional[Tile] = None       # the tile that keeps running while paused
         self._paused_tiles: List[Tile] = []     # tiles told to set_paused(True)
+        # Freezing (see freeze) stops even that clock: it's time.monotonic() minus the time spent frozen
+        self._time = FreezableClock(lambda: time.monotonic())
+        self._frozen_tiles: List[Tile] = []     # tiles freeze() told to set_paused(True)
 
     # ------------------------------------------------------------------
     # Setup
@@ -258,7 +261,7 @@ class HorizontalStrip:
         """
         if dx != 0:
             self._direction = dx
-        real = time.monotonic()
+        real = self._time()
         now = self._now(real)
         # Paused: ease to a stop. Swaps wait, and tiles see a stopped clock (but the kept one)
         self._ease_speed(0.0 if self.paused else self._hold_factor(now), frames)
@@ -363,7 +366,7 @@ class HorizontalStrip:
         """
         if self.paused:
             return
-        self._paused_at = time.monotonic()
+        self._paused_at = self._time()
         self._keep = keep
         kept = {id(keep), id(keep.transition.old) if keep and keep.transition else None}
         self._paused_tiles = [t for t in self._all_tiles() if id(t) not in kept]
@@ -374,7 +377,7 @@ class HorizontalStrip:
         """Start the clock and the paused tiles again; the scroll eases back up to speed."""
         if self._paused_at is None:
             return
-        paused_for = time.monotonic() - self._paused_at
+        paused_for = self._time() - self._paused_at
         self._clock_offset += paused_for
         if self._keep is not None:
             self._keep.clock_lead += paused_for  # it kept running while the strip's clock stood still
@@ -383,6 +386,35 @@ class HorizontalStrip:
         self._paused_at = None
         self._keep = None
         self._paused_tiles = []
+
+    @property
+    def frozen(self) -> bool:
+        return self._time.frozen
+
+    def freeze(self) -> None:
+        """
+        Stop everything at once, while nothing is shown (the window is
+        minimised): every clock stands still, the one pause() keeps running
+        too, and every playing tile pauses. thaw() carries on from there, so
+        nothing jumps forward. Unlike pause(), it doesn't ease to a stop: no
+        frames run until thaw().
+        """
+        if self._time.frozen:
+            return
+        self._time.freeze()
+        paused = set(map(id, self._paused_tiles))
+        self._frozen_tiles = [t for t in self._all_tiles() if id(t) not in paused]
+        for tile in self._frozen_tiles:
+            tile.set_paused(True)
+
+    def thaw(self) -> None:
+        """Undo freeze()."""
+        if not self._time.frozen:
+            return
+        self._time.thaw()
+        for tile in self._frozen_tiles:
+            tile.set_paused(False)
+        self._frozen_tiles = []
 
     def _all_tiles(self) -> List[Tile]:
         """Every live tile: on the strip, held by a transition, or waiting to swap in."""
@@ -452,7 +484,7 @@ class HorizontalStrip:
         """
         if tile not in self._tiles:
             return False
-        return self.swapper.swap_now(tile, self._now(time.monotonic()))
+        return self.swapper.swap_now(tile, self._now(self._time()))
 
     def roll_back(self, tile: Tile) -> bool:
         """
@@ -483,6 +515,7 @@ class HorizontalStrip:
 
     def removed(self):
         self.resume()
+        self._frozen_tiles = []  # they're being discarded: don't start them again on thaw()
         for tile in self._tiles:
             Transitions.release(tile)
         self._tiles = []

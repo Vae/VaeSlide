@@ -2,7 +2,7 @@
 
 import statistics
 from collections import deque
-from typing import Deque, Optional
+from typing import Callable, Deque, Optional
 
 # Scroll speeds are in px per frame at this rate, whatever the display's real rate is
 REFERENCE_FPS = 60.0
@@ -83,3 +83,38 @@ class FrameClock:
     def since_last(self, now: float) -> float:
         """Seconds since the last frame, or infinity before the first one."""
         return float("inf") if self.last is None else now - self.last
+
+    def reset(self) -> None:
+        """Start again as if no frame had been shown yet (e.g. after the window was minimised)."""
+        self.last = None
+        self.lag = 0.0
+        self._intervals.clear()
+
+
+class FreezableClock:
+    """
+    A clock that stands still while frozen: `source()` (e.g. time.monotonic)
+    minus the time spent frozen. Pass a lambda that looks the source up when
+    called, so tests can replace it.
+    """
+
+    def __init__(self, source: Callable[[], float]):
+        self._source = source
+        self._offset = 0.0
+        self._frozen_at: Optional[float] = None
+
+    def __call__(self) -> float:
+        return (self._frozen_at if self._frozen_at is not None else self._source()) - self._offset
+
+    @property
+    def frozen(self) -> bool:
+        return self._frozen_at is not None
+
+    def freeze(self) -> None:
+        if self._frozen_at is None:
+            self._frozen_at = self._source()
+
+    def thaw(self) -> None:
+        if self._frozen_at is not None:
+            self._offset += self._source() - self._frozen_at
+            self._frozen_at = None

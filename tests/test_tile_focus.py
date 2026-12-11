@@ -66,6 +66,44 @@ def test_pause_stops_the_scroll_and_every_clock_but_the_kept_tiles(Recording, cl
     assert strip.tiles[0].x < positions[0]
 
 
+def test_freeze_stops_every_clock_even_the_kept_tiles(Recording, clock):
+    """Minimised: nothing moves or plays, and after thawing, no time has passed for the strip."""
+    strip = make_strip([meta("a")])
+    strip.scroll(5.0)
+    keep, other = strip.tiles[2], strip.tiles[3]
+    strip.pause(keep)          # zoomed in on `keep`...
+    clock.now = 101.0
+    strip.scroll(0.0)
+    strip.freeze()             # ...then minimised
+    assert keep.paused and other.paused and strip.frozen
+    clock.now = 500.0          # away for a while; no frames run meanwhile
+    strip.thaw()
+    assert not keep.paused and other.paused  # the zoom's pause is still on
+    clock.now = 501.0
+    strip.scroll(0.0)
+    assert keep.ticks[-1] == 102.0 and other.ticks[-1] == 100.0
+    strip.resume()
+    assert not other.paused
+    clock.now = 502.0
+    strip.scroll(0.0)
+    assert other.ticks[-1] == 101.0 and keep.ticks[-1] == 103.0
+
+
+def test_freeze_holds_swaps_and_never_restarts_discarded_tiles(Recording, clock):
+    strip = make_strip([meta("a"), meta("b")], swap=(2.0, 2.0))
+    strip.scroll(0.0)
+    tiles = list(strip.tiles)
+    strip.freeze()
+    clock.now = 1000.0
+    strip.thaw()
+    strip.scroll(0.0)
+    assert strip.tiles == tiles  # 900 s away didn't make every swap due
+    strip.freeze()
+    strip.removed()
+    strip.thaw()
+    assert all(t.paused for t in tiles)
+
+
 def test_pause_eases_to_a_stop(Recording, clock):
     strip = make_strip([meta("a")], ease=0.5)  # 30 frames from full speed to a stop
     strip.scroll(5.0)

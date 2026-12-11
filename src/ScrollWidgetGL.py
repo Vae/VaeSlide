@@ -61,6 +61,11 @@ class GLEndlessScrollWidget(ScrollWidgetMixin, QOpenGLWidget):
         self._timer.start(self.WATCHDOG_MS)
         self.update()
 
+    def _resume_animation(self) -> None:
+        self._last_swap = time.perf_counter()  # no frames while minimised isn't a stall
+        self._stalled = False
+        super()._resume_animation()
+
     def _on_frame_swapped(self) -> None:
         now = time.perf_counter()
         if self._stalled:

@@ -9,7 +9,7 @@ import time
 from collections import Counter
 from typing import TYPE_CHECKING, List, Optional, Sequence, Tuple
 
-from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
+from PySide6.QtCore import QEvent, QPointF, QRectF, QTimer, Qt
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QKeyEvent, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -121,6 +121,9 @@ class ScrollWidgetMixin(_MixinBase):
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._on_timer)
         self._tick_errors = 0  # exceptions caught in _tick (see _log_tick_error)
+        # Minimised: nothing animates or plays until it's shown again (see _set_background)
+        self._in_background = False
+        self._was_active = False  # the window has been the active one (see changeEvent)
         self._start_animation()
 
         # The cursor hides once the mouse has stood still this long (see mouseMoveEvent)
@@ -225,6 +228,8 @@ class ScrollWidgetMixin(_MixinBase):
 
     def _advance(self) -> None:
         """Step the animation by the time since the last frame and repaint."""
+        if self._in_background:
+            return  # e.g. a frame already queued when the window was minimised
         seconds = self._clock.advance(time.perf_counter(), self._refresh_period())
         with timed("animate"):
             self._tick(seconds * REFERENCE_FPS)
@@ -403,6 +408,61 @@ class ScrollWidgetMixin(_MixinBase):
         rect = rect.intersected(whole)
         return rect if not rect.isEmpty() else whole
 
+    # ------------------------------------------------------------------
+    # Switching away (e.g. Alt+Tab)
+    # ------------------------------------------------------------------
+    def changeEvent(self, event) -> None:  # noqa: N802
+        """
+        Fullscreen, losing focus (switching to another window) minimises the
+        window, which is always on top and would cover the other one. While
+        minimised, in either mode, everything is frozen (see _set_background).
+        """
+        super().changeEvent(event)
+        kind = event.type()
+        if kind == QEvent.Type.ActivationChange:
+            if self.isActiveWindow():
+                self._was_active = True
+            elif self._fullscreen and self._was_active:
+                # Not from inside the event that reports it: Windows is still switching
+                QTimer.singleShot(0, self._minimize_if_inactive)
+        elif kind == QEvent.Type.WindowStateChange:
+            self._set_background(self.isMinimized())
+
+    def _minimize_if_inactive(self) -> None:
+        if not self.isActiveWindow() and not self.isMinimized() and self._exit_reason is None:
+            logger.info("Another window was activated; minimising.")
+            self.showMinimized()
+
+    def _set_background(self, background: bool) -> None:
+        """
+        Minimised: stop the frames and freeze every layer (or single mode), so
+        nothing plays and no time passes for the scene. Shown again: carry on
+        exactly from where it stopped.
+        """
+        if background == self._in_background:
+            return
+        self._in_background = background
+        if background:
+            logger.info("Minimised: pausing everything.")
+            self._timer.stop()
+            for layer in self._layers:
+                layer.layout.freeze()
+            if self._single is not None:
+                self._single.freeze()
+            return
+        logger.info("Shown again: carrying on.")
+        for layer in self._layers:
+            layer.layout.thaw()
+        if self._single is not None:
+            self._single.thaw()
+        self._clock.reset()  # the time away isn't a dropped frame to catch up on
+        self._resume_animation()
+
+    def _resume_animation(self) -> None:
+        """Restart the frames _set_background stopped."""
+        self._timer.start()  # with the interval _start_animation gave it
+        self.update()
+
     def resizeEvent(self, event) -> None:  # noqa: N802
         """Re-scale and re-flow every layer when the window is resized."""
         super().resizeEvent(event)
@@ -411,8 +471,18 @@ class ScrollWidgetMixin(_MixinBase):
     # ------------------------------------------------------------------
     # Close on any input (screensaver behaviour)
     # ------------------------------------------------------------------
+    # Keys that do nothing alone, so shortcuts like Alt+Tab, Win+Tab or the Start menu work.
+    # The key pressed with them still quits (Tab doesn't arrive: Windows takes Alt+Tab).
+    MODIFIER_KEYS = frozenset({Qt.Key.Key_Alt, Qt.Key.Key_AltGr, Qt.Key.Key_Control, Qt.Key.Key_Shift,
+                               Qt.Key.Key_Meta, Qt.Key.Key_Super_L, Qt.Key.Key_Super_R})
+
     def keyPressEvent(self, event) -> None:  # noqa: N802
-        """Minus (either one) rolls the tile under the cursor back; any other key quits."""
+        """
+        Minus (either one) rolls the tile under the cursor back. A modifier key
+        alone does nothing. Any other key quits.
+        """
+        if event.key() in self.MODIFIER_KEYS:
+            return
         if event.key() == Qt.Key.Key_Minus:
             with timed("key"):
                 self._roll_back_at(self._cursor_position())

@@ -330,3 +330,55 @@ def test_the_cursor_can_stay(qapp, use_settings, seconds):
     finally:
         w._asset_loader.shutdown()
         w.close()
+
+
+# ----------------------------------------------------------------------
+# Switching away: Alt+Tab
+# ----------------------------------------------------------------------
+@pytest.mark.parametrize("key", [Qt.Key.Key_Alt, Qt.Key.Key_Control, Qt.Key.Key_Shift, Qt.Key.Key_Meta])
+def test_a_modifier_alone_does_not_quit(exits, key):
+    w, reasons = exits
+    w.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.AltModifier))
+    assert reasons() == []
+    w.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Tab, Qt.KeyboardModifier.AltModifier))
+    assert reasons() == ["Exiting: key pressed (AltModifier+Tab)."]
+
+
+def test_minimised_freezes_everything_until_shown_again(widget, procedural_tiles, monkeypatch):
+    widget.build_layers(procedural_tiles)
+    widget._timer.start()
+    widget._tick()
+    advanced = []
+    monkeypatch.setattr(widget, "_tick", advanced.append)
+    widget._set_background(True)
+    assert not widget._timer.isActive() and all(layer.layout.frozen for layer in widget._layers)
+    widget._advance()  # a frame queued before it was minimised
+    assert advanced == []
+    widget._clock.last = 1.0
+    widget._set_background(False)
+    assert widget._timer.isActive() and not any(layer.layout.frozen for layer in widget._layers)
+    assert widget._clock.last is None  # the time away isn't a frame to catch up on
+    widget._advance()
+    assert len(advanced) == 1
+
+
+def test_window_state_changes_freeze_and_thaw(widget, monkeypatch):
+    calls = []
+    monkeypatch.setattr(widget, "_set_background", calls.append)
+    for minimised in (True, False):
+        monkeypatch.setattr(widget, "isMinimized", lambda minimised=minimised: minimised)
+        widget.changeEvent(QEvent(QEvent.Type.WindowStateChange))
+    assert calls == [True, False]
+
+
+@pytest.mark.parametrize("fullscreen, was_active, expected", [(True, True, 1), (False, True, 0), (True, False, 0)])
+def test_losing_focus_minimises_only_fullscreen(widget, monkeypatch, fullscreen, was_active, expected):
+    """Only in fullscreen, and only once it has been the active window (not if it never got focus at startup)."""
+    minimised = []
+    monkeypatch.setattr(widget, "_fullscreen", fullscreen)
+    monkeypatch.setattr(widget, "_was_active", was_active)
+    monkeypatch.setattr(widget, "isActiveWindow", lambda: False)
+    monkeypatch.setattr(widget, "showMinimized", lambda: minimised.append(True))
+    monkeypatch.setattr("src.ScrollWidget.QTimer.singleShot", lambda ms, fn: fn())
+    widget.changeEvent(QEvent(QEvent.Type.ActivationChange))
+    assert len(minimised) == expected

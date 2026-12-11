@@ -58,6 +58,7 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
 ### Other
 - Left-click a tile to log what it is (a file path, or a maze's algorithm and state) and zoom it to fill its screen, keeping its shape. The layers behind ease to a stop, blur and darken, and every other video, maze and pipes tile pauses. After a few seconds (a long video stays until it has played through once), or another left click, it zooms back and everything carries on (`"tile focus"` in settings.json)
 - Middle-click a tile to move its file into an archive folder
+- Alt+Tab (or anything else that switches to another window) works in fullscreen: the slideshow minimises instead of quitting, and pauses completely while it's minimised, videos included. Switch back to it and it carries on exactly where it was. Alt, Ctrl, Shift and the Windows key alone don't quit
 - The mouse cursor hides after `"hide cursor seconds"` (8 by default; 0 never hides it) without moving, and comes back when the mouse moves
 - Right-click a tile to swap it right away, through a transition, to another asset of a similar shape
 - Press minus (either one) to roll the tile under the mouse cursor back to the asset it showed before, through a transition. Each tile's place remembers its last `"tile history"` assets (10 by default; 0 turns it off), and pressing again goes further back. In single mode it rolls back the one tile, wherever the cursor is
