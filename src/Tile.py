@@ -111,6 +111,14 @@ class Tile:
         """False while the tile must not be swapped out yet (e.g. a video mid-playthrough)."""
         return True
 
+    def can_leave(self) -> bool:
+        """
+        Like can_swap(), but for single mode: False while the one tile on
+        screen should stay for now. Override it for a tile that never swaps
+        on a strip, or single mode would never move on from it.
+        """
+        return self.can_swap()
+
     def scroll_factor(self, now: float) -> float:
         """
         How fast this tile lets its strip scroll while it's on screen: 1.0 =

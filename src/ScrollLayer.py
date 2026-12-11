@@ -37,14 +37,8 @@ class LayerConfig:
         {"speed": 2.0, "overlap": 0.1, "height": 0.25, "pool": "back", "types": ["image", "video"]}.
         "pool" is one name or a list of them.
         """
-        pool = data.get("pool")
-        if pool is not None and not (_is_name(pool) or (isinstance(pool, list) and pool
-                                                         and all(_is_name(p) for p in pool))):
-            raise ValueError(f"\"pool\" must be a pool name or a non-empty list of them, got {pool!r}")
-        pools = None if pool is None else _unique(p.strip() for p in ([pool] if isinstance(pool, str) else pool))
-        types = data.get("types")
-        if types is not None and not (isinstance(types, list) and all(_is_name(t) for t in types)):
-            raise ValueError(f"\"types\" must be a list of tile type names, got {types!r}")
+        pools = parse_pools(data.get("pool"))
+        types = parse_types(data.get("types"))
         height = data.get("height")
         if height is not None:
             if isinstance(height, bool) or not isinstance(height, (int, float)) or not 0 < height <= 1:
@@ -52,8 +46,25 @@ class LayerConfig:
                                  f"at most 1 (e.g. 0.25 for 25%), got {height!r}")
             height = float(height)
         return cls(speed=float(data["speed"]), overlap=float(data.get("overlap", 0.0)),
-                   height=height, pools=pools,
-                   types=tuple(t.strip() for t in types) if types is not None else None)
+                   height=height, pools=pools, types=types)
+
+
+def parse_pools(pool: Any) -> Optional[Tuple[str, ...]]:
+    """A "pool" setting, one name or a list of them, as a tuple; None if it isn't set. ValueError if it's invalid."""
+    if pool is None:
+        return None
+    if not (_is_name(pool) or (isinstance(pool, list) and pool and all(_is_name(p) for p in pool))):
+        raise ValueError(f"\"pool\" must be a pool name or a non-empty list of them, got {pool!r}")
+    return _unique(p.strip() for p in ([pool] if isinstance(pool, str) else pool))
+
+
+def parse_types(types: Any) -> Optional[Tuple[str, ...]]:
+    """A "types" setting, a list of tile types, as a tuple; None if it isn't set. ValueError if it's invalid."""
+    if types is None:
+        return None
+    if not (isinstance(types, list) and all(_is_name(t) for t in types)):
+        raise ValueError(f"\"types\" must be a list of tile type names, got {types!r}")
+    return tuple(t.strip() for t in types)
 
 
 def _is_name(value: object) -> bool:

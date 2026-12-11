@@ -28,6 +28,7 @@ from src.Tile import MetaTile, Tile, TileContext
 logger = logging.getLogger(__name__)
 
 SETTINGS_SECTION = "tile 3d pipes"  # this module's section in settings.json
+LEAVE_SECONDS = 1.0                    # single mode moves on this long before a finished picture clears
 MAX_STEPS_PER_TICK = 50                # stops a long stall (e.g. after a hitch) from bursting
 COLOR_MODES = ("per pipe", "per cycle")
 
@@ -158,6 +159,7 @@ class Tile3DPipes(Tile):
         self._rng = rng or random.Random()
         self._size = self._cfg.size
         self._last_time: Optional[float] = None
+        self._now = 0.0  # as of the last tick
         self._step_budget = 0.0
         self._image: Optional[QImage] = None
         self.cycles = 0
@@ -285,6 +287,7 @@ class Tile3DPipes(Tile):
         self._dirty = True
 
     def tick(self, now: float, visible: bool) -> None:
+        self._now = now
         if self.phase == "hold":
             if self._hold_until is not None and now >= self._hold_until:
                 self.cycles += 1
@@ -312,6 +315,11 @@ class Tile3DPipes(Tile):
 
     def can_swap(self) -> bool:
         return False
+
+    def can_leave(self) -> bool:
+        """Single mode moves on near the end of the hold, so the next asset can load before the picture clears."""
+        return (self.phase == "hold" and self._hold_until is not None
+                and self._now >= self._hold_until - LEAVE_SECONDS)
 
     def describe(self) -> str:
         gx, gy, gz = self._size

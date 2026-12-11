@@ -21,6 +21,10 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
 - A global speed multiplier, plus adjustable gaps (or overlaps) between tiles
 - Smooth, time-based motion synced to the display's refresh, so scrolling is the same speed at any refresh rate
 
+### Single mode
+- With `"mode": "single"` (or `--mode single`), one tile at a time is shown as large as fits on the screen, on black, instead of scrolling layers
+- It changes to another asset of any shape every so often, through the same transitions, shaders and global effects. Videos play through once first, and mazes and pipes finish
+
 ### Tiles
 - **Images** from any number of folders (optionally including their subfolders), loaded and scaled on background threads so scrolling never stalls
 - **Videos** (mp4, webm, mkv, mov, avi, ogv, gif) that loop, and are only swapped out after playing through once. The number of videos loaded at once can be capped or weighted down
@@ -147,6 +151,7 @@ Run from the repo root as a module. It covers every monitor; use `--window` for 
 | Option | Effect |
 |---|---|
 | `--speed <multiplier>` | Overrides `"global speed"` |
+| `--mode scrolling\|single` | Overrides `"mode"` |
 | `--renderer opengl\|raster` | Overrides `"renderer"` |
 | `--frame-stats` | Logs fps and paint time every 5 seconds |
 | `--window` | Runs in a window instead of fullscreen |
@@ -182,6 +187,26 @@ Settings are in `settings.json` in the repo root. If there isn't one, the app wr
 ```
 
 Each layer can have a `"height"`, the fraction of the screen height it takes: in the example above, the back layer takes 75% and the front layer gets the rest. Layers without a `"height"` share whatever is left equally, so with none set every layer gets the same share. If the heights don't fill the screen exactly (for example `0.3` and `0.1`), they're scaled until they do, and a warning is logged. An `"overlap"` makes a layer cover the bottom of the one behind it, and the layers' heights grow so the stack still fills the screen.
+
+#### Single mode
+
+```json
+{
+  "mode": "single",
+  "single mode": {
+    "pool": ["front", "pets"],
+    "types": ["image", "video"],
+    "seconds": [8, 12],
+    "video max seconds": 300
+  }
+}
+```
+
+- `"pool"` and `"types"` work like a [layer's](#different-pictures-per-layer): leave them out (or `null`) to show everything.
+- `"seconds"` is how long a tile stays between transitions, picked at random from the range. `0` keeps it until you right-click.
+- `"video max seconds"` is the longest a video is waited for before it has played through; `0` is no limit.
+- A right click anywhere changes the tile right away, and a middle click archives its file. A left click does nothing.
+- The layer, scrolling, swap and tile focus settings aren't used. The tile is fitted to the whole window, so on several monitors it spans them.
 
 Turning effects off:
 

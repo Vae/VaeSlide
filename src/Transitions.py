@@ -326,13 +326,15 @@ def _same_rect(a: QRectF, b: QRectF) -> bool:
     return abs(a.left() - b.left()) < 0.01 and abs(a.right() - b.right()) < 0.01
 
 
-def begin(new: Tile, old: Tile, now: float) -> None:
+def begin(new: Tile, old: Tile, now: float, keep_overlays: bool = True) -> None:
     """
     Make `new` replace `old` with a transition, or instantly if transitions
     are off. Takes ownership of `old`: it is released when the transition ends.
-    Old's overlay shaders (e.g. a neon border) move to `new`.
+    Old's overlay shaders (e.g. a neon border) move to `new`, unless
+    `keep_overlays` is False: then each tile keeps its own.
     """
-    TileShaders.carry_overlays(old, new)
+    if keep_overlays:
+        TileShaders.carry_overlays(old, new)
     finish(old)  # `old` may itself still be mid-transition
     effect = new_transition()
     if effect is None:

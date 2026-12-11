@@ -8,6 +8,7 @@ Asset folders come from assets.json and settings from settings.json.
 Usage (from the repo root):
     python -m src.VaeScroll # fullscreen across all monitors
     python -m src.VaeScroll --window # windowed mode for testing
+    python -m src.VaeScroll --mode single # one tile at a time instead of scrolling layers
     python -m src.VaeScroll --speed 2.0 # override "global speed" from settings.json
     python -m src.VaeScroll --log-level debug
     python -m src.VaeScroll --quit-after 10 # exit by itself (smoke tests)
@@ -33,7 +34,7 @@ from src.AppPaths import app_file, is_frozen
 from src.AssetLibrary import DEFAULT_MEDIA_CACHE_PATH, load_asset_pools
 from src.AssetScanner import read_asset_sources
 from src.MediaCache import MediaCache
-from src.ScrollWidget import EndlessScrollWidget, ScrollWidgetMixin
+from src.ScrollWidget import MODES, EndlessScrollWidget, ScrollWidgetMixin
 from src.ScrollWidgetGL import GLEndlessScrollWidget, opengl_available
 from src.Settings import get_settings, write_default_settings
 from src.Version import VERSION
@@ -66,6 +67,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"VaeSlide {VERSION}")
     parser.add_argument("--window", action="store_true",
                         help="Run in a 1280x720 window instead of fullscreen across every monitor")
+    parser.add_argument("--mode", choices=MODES, default=None,
+                        help="Override \"mode\" from settings.json: scrolling layers, or a single tile at a time")
     parser.add_argument("--speed", type=float, default=None,
                         help="Override \"global speed\" from settings.json (multiplier on every layer's speed)")
     parser.add_argument("--renderer", choices=("opengl", "raster"), default=None,
@@ -96,7 +99,7 @@ def main() -> None:
     app.setQuitOnLastWindowClosed(True)
 
     widget = create_widget(args.renderer, fullscreen=not args.window, speed_scale=args.speed,
-                           frame_stats=args.frame_stats)
+                           frame_stats=args.frame_stats, mode=args.mode)
 
     # Asset folders from assets.json (missing and "#"-disabled folders are skipped), then procedural types
     widget.build_layers(load_asset_pools(read_asset_sources(), MediaCache(DEFAULT_MEDIA_CACHE_PATH)))

@@ -7,7 +7,7 @@ renderer is in ScrollWidgetGL.py, and VaeScroll.create_widget() picks one.
 import logging
 import time
 from collections import Counter
-from typing import TYPE_CHECKING, List, Optional, Tuple
+from typing import TYPE_CHECKING, List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QKeyEvent, QPainter
@@ -22,12 +22,25 @@ from src.GlobalEffects import GlobalEffects
 from src.ImageCache import ImageCache
 from src.ScrollLayer import LayerConfig, ScrollLayer, layer_heights, parse_layer_configs
 from src.Settings import Settings, get_settings
+from src.SingleScene import SingleScene
 from src.Stopwatch import begin_frame, timed
-from src.Tile import Tile, TileContext
+from src.Tile import MetaTile, Tile, TileContext
 from src.TileFocus import Backdrop, TileFocus, focus_config
 from src.TileTypes import TILE_TYPES
 
 logger = logging.getLogger(__name__)
+
+MODES = ("scrolling", "single")  # the "mode" setting
+
+
+def load_mode() -> str:
+    """The "mode" setting, falling back to the default if it's invalid."""
+    mode = get_settings().get("mode")
+    if mode not in MODES:
+        default = Settings.DEFAULTS["mode"]
+        logger.error("Setting \"mode\" must be one of %s, got %r. Using %r.", list(MODES), mode, default)
+        return default
+    return mode
 
 
 def load_layer_configs() -> List[LayerConfig]:
@@ -55,6 +68,9 @@ class ScrollWidgetMixin(_MixinBase):
     create a parallax effect. Each layer has its own tiles and overlaps
     the previous layer by a percentage of the screen height.
 
+    In single mode there are no layers: `_single`, a SingleScene, shows one
+    tile at a time instead.
+
     Must come before the Qt base class, e.g. ``class X(ScrollWidgetMixin, QWidget)``.
     Subclasses call ``_paint_scene(painter)`` from their own paint hook.
     """
@@ -63,7 +79,8 @@ class ScrollWidgetMixin(_MixinBase):
     VSYNCED = False  # whether frames are presented on vsync, so frame times can be snapped to it
 
     def __init__(self, fullscreen: bool, speed_scale: Optional[float] = None,
-                 layers: Optional[List[LayerConfig]] = None, frame_stats: bool = False):
+                 layers: Optional[List[LayerConfig]] = None, frame_stats: bool = False,
+                 mode: Optional[str] = None):
         super().__init__()
         self._frame_stats = FrameStats(self.RENDERER) if frame_stats else None
 
@@ -84,7 +101,9 @@ class ScrollWidgetMixin(_MixinBase):
 
         # Gap and swap settings come from strip_config() in HorizontalStrip.py
         tile_ctx = TileContext(asset_loader=self._asset_loader, gpu=self.RENDERER == "opengl")
-        self._layers: List[ScrollLayer] = [
+        # Single mode's scene, in place of the layers; None in scrolling mode
+        self._single = SingleScene(tile_ctx) if (mode or load_mode()) == "single" else None
+        self._layers: List[ScrollLayer] = [] if self._single is not None else [
             ScrollLayer(cfg, tile_ctx) for cfg in (layers or load_layer_configs())
         ]
         # Each layer's band height as a fraction of the screen (see layer_heights)
@@ -136,36 +155,46 @@ class ScrollWidgetMixin(_MixinBase):
     # Layer management
     # ------------------------------------------------------------------
     def build_layers(self, assets: AssetPools) -> None:
-        """Give every layer the assets of its pools and types (see AssetLibrary.load_asset_pools)."""
+        """Give every layer (or single mode) the assets of its pools and types (see AssetLibrary.load_asset_pools)."""
+        if self._single is not None:
+            config = self._single.config
+            self._single.set_meta_tiles(self._assets_for("Single mode", assets, config.pools, config.types))
         for index, layer in enumerate(self._layers):
-            pools, types = layer.config.pools, layer.config.types
-            unknown_pools = [p for p in pools or () if p not in assets.pools]
-            if unknown_pools:
-                logger.warning("Layer %d: no assets.json source has pool %s (known: %s); "
-                               "it adds only the procedural tiles.", index,
-                               ", ".join(map(repr, unknown_pools)), ", ".join(map(repr, assets.pools)) or "none")
-            unknown = [t for t in types or () if t not in TILE_TYPES]
-            if unknown:
-                logger.warning("Layer %d: unknown tile type(s) %s in \"types\" (known: %s).",
-                               index, ", ".join(map(repr, unknown)), ", ".join(map(repr, TILE_TYPES)))
-            meta_tiles = assets.for_layer(pools, types)
-            if not meta_tiles:
-                logger.warning("Layer %d has no assets to show%s%s.", index,
-                               f" in pools {list(pools)}" if pools is not None else "",
-                               f" of types {list(types)}" if types is not None else "")
-            layer.set_meta_tiles(meta_tiles)
+            layer.set_meta_tiles(self._assets_for(f"Layer {index}", assets, layer.config.pools, layer.config.types))
         self._layout_layers()
+
+    @staticmethod
+    def _assets_for(name: str, assets: AssetPools, pools: Optional[Sequence[str]],
+                    types: Optional[Sequence[str]]) -> List[MetaTile]:
+        """The assets of these pools and types, with a warning for what doesn't exist. `name` is who they're for."""
+        unknown_pools = [p for p in pools or () if p not in assets.pools]
+        if unknown_pools:
+            logger.warning("%s: no assets.json source has pool %s (known: %s); "
+                           "it adds only the procedural tiles.", name,
+                           ", ".join(map(repr, unknown_pools)), ", ".join(map(repr, assets.pools)) or "none")
+        unknown = [t for t in types or () if t not in TILE_TYPES]
+        if unknown:
+            logger.warning("%s: unknown tile type(s) %s in \"types\" (known: %s).",
+                           name, ", ".join(map(repr, unknown)), ", ".join(map(repr, TILE_TYPES)))
+        meta_tiles = assets.for_layer(pools, types)
+        if not meta_tiles:
+            logger.warning("%s has no assets to show%s%s.", name,
+                           f" in pools {list(pools)}" if pools is not None else "",
+                           f" of types {list(types)}" if types is not None else "")
+        return meta_tiles
 
     def _layout_layers(self) -> None:
         """
         Stack the layers vertically, each with its share of the screen height,
         so that layer i overlaps layer i-1 by overlap_i * screen height and the
-        whole stack exactly fills the screen.
+        whole stack exactly fills the screen. Single mode's scene gets all of it.
         """
         screen_w = self.width()
         screen_h = self.height()
-        if screen_w <= 0 or screen_h <= 0 or not self._layers:
+        if screen_w <= 0 or screen_h <= 0:
             return
+        if self._single is not None:
+            self._single.resize(screen_w, screen_h)
 
         # Edges are rounded from exact positions, so the rounding never adds up into a gap
         y = 0.0
@@ -214,6 +243,13 @@ class ScrollWidgetMixin(_MixinBase):
                     self._asset_loader.process_completed()
             except Exception:
                 self._log_tick_error("Loading a tile failed")
+            if self._single is not None:
+                try:
+                    with timed("single tile"):
+                        self._single.tick()
+                except Exception:
+                    self._log_tick_error("The single tile failed; starting over with another")
+                    self._single.removed()
             for index, layer in enumerate(self._layers):
                 try:
                     with timed(f"layer {index}"):
@@ -270,7 +306,9 @@ class ScrollWidgetMixin(_MixinBase):
         begin_frame(gpu, self._describe_scene)
 
     def _describe_scene(self) -> str:
-        """What's on the strips, for the slow frame log."""
+        """What's on screen, for the slow frame log."""
+        if self._single is not None:
+            return self._single.describe()
         tiles = [tile for layer in self._layers for tile in layer.layout.tiles]
         swapping = sum(tile.transition is not None for tile in tiles)
         waiting = sum(len(layer.layout.swapper.pending) for layer in self._layers)
@@ -294,7 +332,9 @@ class ScrollWidgetMixin(_MixinBase):
             painter.fillRect(self.rect(), self._bg_color)
 
             focus = self._focus
-            if focus is None:
+            if self._single is not None:
+                self._single.draw(painter)
+            elif focus is None:
                 self._paint_layers(painter)
             else:
                 self._paint_focus(painter, focus)
@@ -375,6 +415,8 @@ class ScrollWidgetMixin(_MixinBase):
     def mousePressEvent(self, event) -> None:  # noqa: N802
         button = event.button()
         with timed("click"):
+            if self._single is not None and self._click_single(button):
+                return
             if self._focus is not None and self._click_while_focused(button):
                 return
             if self._click_tile(button, event.position()):
@@ -403,6 +445,25 @@ class ScrollWidgetMixin(_MixinBase):
             return True
         # Swapping the zoomed tile would end the zoom; ignore it rather than quit
         return button == Qt.MouseButton.RightButton
+
+    def _click_single(self, button: Qt.MouseButton) -> bool:
+        """
+        Single mode: clicks are about the one tile, wherever they land. Right:
+        change it now. Middle: archive its file, if enabled. Left does nothing yet.
+        True unless the button has no function at all.
+        """
+        assert self._single is not None
+        if not self._has_function(button):
+            return False
+        tile = self._single.tile
+        if button == Qt.MouseButton.RightButton:
+            if self._single.next_tile():
+                logger.info("Changing tile: %s", tile.describe() if tile is not None else "none yet")
+            else:
+                logger.info("There is no other asset to change to.")
+        elif button == Qt.MouseButton.MiddleButton and tile is not None:
+            archive_tile(tile, self._settings.get("archive directory"))
+        return True
 
     def _click_tile(self, button: Qt.MouseButton, position: QPointF) -> bool:
         """

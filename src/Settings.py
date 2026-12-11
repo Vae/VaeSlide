@@ -82,6 +82,8 @@ class Settings(SettingsSection):
     """
 
     DEFAULTS: ClassVar[dict[str, Any]] = {
+        # "scrolling": the layers below. "single": one tile at a time, filling the screen ("single mode" section)
+        "mode": "scrolling",
         "archive on middle click": True,
         "archive directory": None,  # must be set in settings.json for archiving to work
         "global speed": 1.0,  # multiplier applied to every layer's speed
@@ -120,6 +122,19 @@ class Settings(SettingsSection):
             {"speed": 1.25, "overlap": 0.0},
             {"speed": 2.0, "overlap": 0.0},
         ],
+        # One tile at a time on black, as large as fits (src/SingleScene.py); used when "mode" is "single".
+        # The layer, scroll and swap settings don't apply; transitions, shaders and effects do.
+        # A right click changes to another asset right away.
+        "single mode": {
+            # Show only the assets.json sources with this pool (a name or a list of names), plus
+            # mazes and pipes, and only these tile types, like a layer's. None = all of them
+            "pool": None,
+            "types": None,
+            # [min, max] seconds a tile stays between transitions; max <= 0 = until a right click.
+            # A video also plays through once, and a maze or pipes tile finishes
+            "seconds": [8.0, 12.0],
+            "video max seconds": 300.0,  # longest to wait for a video to play through; <= 0 = no limit
+        },
         # Settings for video tiles (TileVideo)
         "tile video": {
             "tile swap seconds": [8.0, 12.0],  # [min, max], like the top-level one, but for video tiles
