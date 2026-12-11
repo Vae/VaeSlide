@@ -5,7 +5,7 @@ import types
 
 import pytest
 from PySide6.QtCore import QEvent, QPointF, Qt
-from PySide6.QtGui import QColor, QMouseEvent
+from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent
 
 import src.SingleScene as single_module
 from src.Settings import SettingsError
@@ -39,9 +39,9 @@ def fake(tile_type):
     return cls
 
 
-def make_scene(metas, seconds=(5.0, 5.0), video_max=0.0) -> SingleScene:
+def make_scene(metas, seconds=(5.0, 5.0), video_max=0.0, history=10) -> SingleScene:
     scene = SingleScene(TileContext(), SingleConfig(pools=None, types=None, seconds=seconds,
-                                                    video_max_seconds=video_max))
+                                                    video_max_seconds=video_max, history=history))
     scene.set_meta_tiles(metas)
     scene.resize(W, H)
     return scene
@@ -61,9 +61,9 @@ def name(scene):
 # Settings
 # ----------------------------------------------------------------------
 def test_config_defaults_and_pools(use_settings):
-    assert single_config() == SingleConfig(None, None, (8.0, 12.0), 300.0)
-    use_settings({"single mode": {"pool": ["a", "b"], "types": ["image"], "seconds": 3}})
-    assert single_config() == SingleConfig(("a", "b"), ("image",), (3.0, 3.0), 300.0)
+    assert single_config() == SingleConfig(None, None, (8.0, 12.0), 300.0, history=10)
+    use_settings({"single mode": {"pool": ["a", "b"], "types": ["image"], "seconds": 3}, "tile history": 4})
+    assert single_config() == SingleConfig(("a", "b"), ("image",), (3.0, 3.0), 300.0, history=4)
     use_settings({"single mode": {"pool": "a"}})
     assert single_config().pools == ("a",)
 
@@ -201,6 +201,71 @@ def test_every_tile_is_released(fake, clock):
     scene.next_tile()
     scene.removed()
     assert len(fake.created) > 5 and all(tile.removed_called for tile in fake.created)
+
+
+# ----------------------------------------------------------------------
+# History
+# ----------------------------------------------------------------------
+def shown(scene, clock, count):
+    """The names of the next `count` tiles, each left to change by itself."""
+    names = []
+    for _ in range(count):
+        before = scene.tile
+        while scene.tile is before:
+            run(scene, clock, 0.5)
+        names.append(name(scene))
+    return names
+
+
+def test_rolls_back_through_its_history(fake, clock):
+    scene = make_scene([meta(f"m{i}") for i in range(6)], seconds=(1.0, 1.0), history=3)
+    seen = shown(scene, clock, 5)
+    assert [m.resource_filename for m in scene.tile.history] == seen[1:4]  # the last 3 before it
+    assert scene.roll_back()
+    run(scene, clock, 0.1)
+    assert name(scene) == seen[3] and [m.resource_filename for m in scene.tile.history] == seen[1:3]
+    # Pressed again before the rollback shows, it goes one further back
+    assert scene.roll_back()
+    assert scene.roll_back()
+    run(scene, clock, 0.1)
+    assert name(scene) == seen[1] and scene.tile.history == []
+    assert not scene.roll_back()
+    # A rolled-back tile moves on by itself, and remembers where it came from
+    nxt = shown(scene, clock, 1)
+    assert nxt[0] != seen[1] and [m.resource_filename for m in scene.tile.history] == [seen[1]]
+    scene.removed()
+    assert all(tile.removed_called for tile in fake.created)
+
+
+def test_roll_back_replaces_a_change_on_its_way(fake, clock):
+    scene = make_scene([meta(f"m{i}") for i in range(4)], seconds=(1.0, 1.0))
+    first, _ = shown(scene, clock, 2)
+    fake.start_ready = False
+    scene.next_tile()
+    on_its_way = scene.pending
+    assert scene.roll_back()
+    assert on_its_way.removed_called and scene.pending.meta_tile.resource_filename == first
+    scene.pending.ready = True
+    run(scene, clock, 0.1)
+    assert name(scene) == first
+
+
+def test_rolling_back_to_a_missing_file_skips_it(fake, clock):
+    scene = make_scene([meta(f"m{i}") for i in range(5)], seconds=(1.0, 1.0))
+    seen = shown(scene, clock, 3)
+    assert scene.roll_back()
+    scene.pending.load_failed = True  # e.g. archived since
+    run(scene, clock, 0.1)
+    assert name(scene) == seen[2] and [m.resource_filename for m in scene.tile.history] == seen[:1]
+    assert scene.roll_back()
+    run(scene, clock, 0.1)
+    assert name(scene) == seen[0]
+
+
+def test_no_history(fake, clock):
+    scene = make_scene([meta(f"m{i}") for i in range(4)], seconds=(1.0, 1.0), history=0)
+    shown(scene, clock, 3)
+    assert scene.tile.history == [] and not scene.roll_back()
 
 
 def test_pipes_can_leave_near_the_end_of_their_hold(use_settings):
@@ -347,6 +412,22 @@ def test_clicks(widget, tmp_path, monkeypatch):
     assert reasons == []
     click(widget, Qt.MouseButton.BackButton)
     assert len(reasons) == 1
+
+
+def test_minus_rolls_back_anywhere(widget, clock, monkeypatch):
+    reasons = []
+    monkeypatch.setattr(widget, "shutdown", reasons.append)
+    monkeypatch.setattr(widget, "_cursor_position", lambda: QPointF(1, 1))  # on the black bars
+    widget._tick()
+    widget._tick()
+    first = widget._single.tile
+    click(widget, Qt.MouseButton.RightButton)
+    widget._tick()
+    assert widget._single.tile is not first
+    for modifiers in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier):
+        widget.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Minus, modifiers))
+    widget._tick()
+    assert widget._single.tile.meta_tile is first.meta_tile and reasons == []
 
 
 def test_a_failing_tile_is_replaced(widget, clock, caplog):

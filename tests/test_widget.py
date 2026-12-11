@@ -274,3 +274,22 @@ def test_an_exit_from_elsewhere_is_logged(exits):
     w, reasons = exits
     w._on_about_to_quit()
     assert reasons() == ["Exiting: Qt was told to quit, but not by the slideshow."]
+
+
+# ----------------------------------------------------------------------
+# Minus: rolling a tile back
+# ----------------------------------------------------------------------
+@pytest.mark.parametrize("modifiers", [Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier])
+def test_minus_rolls_back_the_tile_under_the_cursor_and_never_quits(exits, procedural_tiles, monkeypatch, modifiers):
+    w, reasons = exits
+    w.build_layers(procedural_tiles)
+    w._tick()
+    layer = w._layers[0]
+    tile = next(t for t in layer.layout.tiles if t.x >= 0 and t.right <= w.width())
+    position = QPointF(tile.x + tile.width / 2, layer.y + 5)
+    called = []
+    monkeypatch.setattr(layer.layout, "roll_back", lambda t: called.append(t) or True)
+    for where in (position, QPointF(30, 5000)):  # on the tile, then below every layer
+        monkeypatch.setattr(w, "_cursor_position", lambda where=where: where)
+        w.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Minus, modifiers))
+    assert called == [tile] and reasons() == []

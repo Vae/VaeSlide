@@ -313,3 +313,102 @@ def test_the_room_carries_on_after_the_swapped_tile_leaves(tile_type, clock):
     assert new not in strip.tiles and len(strip.rooms) == 1 and strip.rooms[0].anchor is None
     strip.scroll(0.0, frames=60)
     assert strip.rooms == [] and contiguous(strip.tiles)
+
+
+# ----------------------------------------------------------------------
+# History and rolling back
+# ----------------------------------------------------------------------
+def history_strip(n=6, history=10):
+    from src.HorizontalStrip import HorizontalStrip, StripConfig
+    from src.Tile import TileContext
+    strip = HorizontalStrip(TileContext(), StripConfig(gap_px=0, swap_seconds=(0.0, 0.0), swap_edge_margin=MARGIN,
+                                                       scroll_ease_seconds=0.0, history=history))
+    strip.set_meta_tiles(square_metas(n))
+    strip.resize(WIDTH, HEIGHT)
+    return strip
+
+
+def swap(strip, clock, x=500):
+    """Swap the tile at `x` now and finish its transition; returns the new tile."""
+    assert strip.swap_now(by_x(strip)[x])
+    frame(strip, clock)
+    frame(strip, clock, clock.now + 5.0)
+    return by_x(strip)[x]
+
+
+def names(metas):
+    return [m.resource_filename for m in metas]
+
+
+def test_swaps_keep_a_history_and_roll_back(tile_type, clock, use_settings):
+    use_settings({"tile transition": {"type": "none"}})
+    tile_type("fake")
+    strip = history_strip(history=3)
+    frame(strip, clock, 0.0)
+    seen = [by_x(strip)[500].meta_tile.resource_filename]
+    for _ in range(4):
+        seen.append(swap(strip, clock).meta_tile.resource_filename)
+    tile = by_x(strip)[500]
+    assert names(tile.history) == seen[1:4]  # the last three before it
+    assert strip.roll_back(tile)
+    frame(strip, clock)
+    back = by_x(strip)[500]
+    assert back.meta_tile.resource_filename == seen[3] and names(back.history) == seen[1:3]
+    assert tile.removed_called
+    # Twice before it shows: two steps back
+    assert strip.roll_back(back) and strip.roll_back(back)
+    frame(strip, clock)
+    assert by_x(strip)[500].meta_tile.resource_filename == seen[1] and by_x(strip)[500].history == []
+    assert not strip.roll_back(by_x(strip)[500])
+    # Swapping on from a rolled-back tile remembers it
+    assert names(swap(strip, clock).history) == [seen[1]]
+    # Neighbours keep their own (empty) history
+    assert by_x(strip)[400].history == []
+
+
+def test_roll_back_replaces_a_swap_on_its_way_and_skips_a_missing_file(tile_type, clock, use_settings):
+    use_settings({"tile transition": {"type": "none"}})
+    Fake = tile_type("fake")
+    strip = history_strip()
+    frame(strip, clock, 0.0)
+    first = by_x(strip)[500].meta_tile
+    second = swap(strip, clock).meta_tile
+    swap(strip, clock)
+    tile = by_x(strip)[500]
+    Fake.start_ready = False
+    strip.swap_now(tile)
+    on_its_way = strip.swapper.pending[tile]
+    assert strip.roll_back(tile)
+    assert on_its_way.removed_called and strip.swapper.pending[tile].meta_tile is second
+    strip.swapper.pending[tile].load_failed = True  # e.g. archived since
+    frame(strip, clock)
+    assert by_x(strip)[500] is tile and tile.history == [first]
+    Fake.start_ready = True
+    assert strip.roll_back(tile)
+    frame(strip, clock)
+    assert by_x(strip)[500].meta_tile is first
+
+
+def test_roll_back_respects_the_video_cap(tile_type, clock, use_settings):
+    use_settings({"tile transition": {"type": "none"}})
+    Fake = tile_type("fake")
+    strip = history_strip()
+    frame(strip, clock, 0.0)
+    tile = swap(strip, clock)
+    Fake.allow = False
+    assert not strip.roll_back(tile) and not strip.swapper.pending
+
+
+def test_no_history(tile_type, clock, use_settings):
+    use_settings({"tile transition": {"type": "none"}})
+    tile_type("fake")
+    strip = history_strip(history=0)
+    frame(strip, clock, 0.0)
+    assert swap(strip, clock).history == [] and not strip.roll_back(by_x(strip)[500])
+
+
+def test_the_setting(use_settings):
+    from src.HorizontalStrip import strip_config
+    assert strip_config().history == 10
+    use_settings({"tile history": -3})
+    assert strip_config().history == 0

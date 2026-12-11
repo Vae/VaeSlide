@@ -26,7 +26,7 @@ from src.ScrollLayer import parse_pools, parse_types
 from src.Settings import SettingsError, get_settings, section_config
 from src.Stopwatch import timed
 from src.Tile import MetaTile, Tile, TileContext
-from src.TileTypes import create_tile
+from src.TileTypes import TILE_TYPES, create_tile
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +40,7 @@ class SingleConfig:
     types: Optional[Tuple[str, ...]]  # the tile types to show, or None for all
     seconds: Tuple[float, float]      # (min, max) a tile stays, not counting transitions; max <= 0 = until clicked
     video_max_seconds: float          # longest a video is waited for; <= 0 = no limit
+    history: int = 0                  # earlier assets remembered, for rolling back ("tile history")
 
 
 @section_config
@@ -55,7 +56,8 @@ def single_config() -> SingleConfig:
     except ValueError as e:
         raise SettingsError(f"Setting \"{SETTINGS_SECTION}\": {e}") from e
     return SingleConfig(pools=pools, types=types, seconds=section.get_range("seconds"),
-                        video_max_seconds=section.get_number("video max seconds"))
+                        video_max_seconds=section.get_number("video max seconds"),
+                        history=max(0, get_settings().get_number("tile history", int)))
 
 
 def fitted_height(meta_tile: MetaTile, width: int, height: int) -> int:
@@ -116,6 +118,7 @@ class SingleScene:
         self._height = 0
         self.tile: Optional[Tile] = None     # at x = 0, as tall as fits; StageView centres it
         self.pending: Optional[Tile] = None  # takes over once it's ready
+        self._rolling_back = False           # the pending tile is a rollback (see roll_back)
         self._requested_at = 0.0
         self._retry_at = 0.0
         self._shown_since: Optional[float] = None  # when the tile was fully in view: its transition had ended
@@ -178,6 +181,36 @@ class SingleScene:
             self._request(time.monotonic())
         return self.pending is not None
 
+    def roll_back(self) -> bool:
+        """
+        Change back to the last asset in the tile's history, as soon as it has
+        loaded; pressed again before then, one further back. Like
+        TileSwapper.roll_back. False (and logged) if there's none, or its type
+        can't be loaded now.
+        """
+        tile = self.tile
+        if tile is None:
+            return False
+        base = self.pending if self.pending is not None and self._rolling_back else tile
+        if not base.history:
+            logger.info("Tile %s has no earlier asset to roll back to.", tile.meta_tile.resource_filename)
+            return False
+        meta_tile = base.history[-1]
+        cls = TILE_TYPES.get(meta_tile.type)
+        if cls is not None and not cls.can_select(replacing=tile):
+            logger.info("Can't roll back to %s now: no more %s tiles may be loaded.",
+                        meta_tile.resource_filename, meta_tile.type)
+            return False
+        history = base.history[:-1]
+        self._drop_pending()  # a change on its way, or a rollback this one goes past
+        if not self._load(meta_tile, time.monotonic()):
+            return False
+        assert self.pending is not None  # _load() set it
+        self.pending.history = history
+        self._rolling_back = True
+        logger.info("Rolling back %s to %s.", tile.meta_tile.resource_filename, meta_tile.resource_filename)
+        return True
+
     def _is_due(self, tile: Tile, now: float) -> bool:
         """True once the tile has been shown long enough, and is done with what it was doing."""
         if tile.load_failed:
@@ -195,16 +228,26 @@ class SingleScene:
         self._retry_at = now + self.RETRY_SECONDS  # for when this doesn't work out
         candidates = [m for m in self._assets if current is None or m is not current.meta_tile]
         meta_tile = self._picker.pick(candidates, replacing=current)
-        if meta_tile is None or self._width <= 0 or self._height <= 0:
+        if meta_tile is None or not self._load(meta_tile, now):
             return
+        assert self.pending is not None  # _load() set it
+        if current is not None and self.config.history > 0:
+            self.pending.history = [*current.history, current.meta_tile][-self.config.history:]
+
+    def _load(self, meta_tile: MetaTile, now: float) -> bool:
+        """Make the pending tile for `meta_tile`, which starts loading. False if it can't be made."""
+        if self._width <= 0 or self._height <= 0:
+            return False
         with timed("create tile", meta_tile.resource_filename):
             tile = create_tile(meta_tile, 0.0, fitted_height(meta_tile, self._width, self._height), self._ctx)
         if tile is None:
-            return
+            return False
         TileShaders.assign(tile)
         self._request_detail(tile)
         self.pending = tile
+        self._rolling_back = False
         self._requested_at = now
+        return True
 
     def _request_detail(self, tile: Tile) -> None:
         """
@@ -221,12 +264,15 @@ class SingleScene:
         if new.load_failed or (not new.is_ready() and now - self._requested_at >= self.LOAD_SECONDS):
             logger.warning("Could not show %s; trying another asset.", new.meta_tile.resource_filename)
             self._picker.disable(new.meta_tile)
+            if old is not None:  # e.g. archived since: rolling back again goes past it
+                old.history = [m for m in old.history if m is not new.meta_tile]
             self._drop_pending()
             self._retry_at = now + self.RETRY_SECONDS
             return
         if not new.is_ready():
             return
         self.pending = None
+        self._rolling_back = False
         self.tile = new
         self._shown_since = None
         if old is not None:
@@ -236,6 +282,7 @@ class SingleScene:
 
     def _drop_pending(self) -> None:
         tile, self.pending = self.pending, None
+        self._rolling_back = False
         if tile is not None:
             Transitions.release(tile)
 

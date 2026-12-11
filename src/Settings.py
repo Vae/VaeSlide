@@ -104,6 +104,8 @@ class Settings(SettingsSection):
         "tile swap aspect tolerance": 0.15,
         # Seconds a tile takes to change width when a swap makes it wider or narrower, its neighbours moving over with it
         "tile swap make room seconds": 1.5,
+        # How many earlier assets each tile's place remembers, for the minus key to roll back to; 0 = none
+        "tile history": 10,
         # Seconds a layer takes to slow to a stop (or speed back up) when a tile holds its
         # scroll, e.g. a long video playing through ("tile video" section). 0 = instantly
         "scroll ease seconds": 0.75,

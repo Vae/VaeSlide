@@ -5,11 +5,12 @@ puts the replacement in place once it has loaded.
 
 import logging
 import random
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from src import Transitions
 from src.AssetPicker import AssetPicker
 from src.Tile import MetaTile, Tile
+from src.TileTypes import TILE_TYPES
 
 logger = logging.getLogger(__name__)
 
@@ -29,10 +30,15 @@ class TileSwapper:
     `edge_margin` px from both screen edges, and Tile.can_swap() allows it.
     The replacement loads in the background; the old tile stays until the
     replacement is ready, so the slot never flashes blank.
+
+    Each swap hands the replacement the old tile's history with the old asset
+    added, keeping the last `history` assets. roll_back() swaps a tile to the
+    last asset in its history, which the replacement doesn't keep.
     """
 
     def __init__(self, picker: AssetPicker, create_tile: CreateTile,
-                 swap_seconds: tuple[float, float], edge_margin: float, aspect_tolerance: float = 0.0):
+                 swap_seconds: tuple[float, float], edge_margin: float, aspect_tolerance: float = 0.0,
+                 history: int = 0):
         self._picker = picker
         self._create_tile = create_tile
         self._swap_seconds = swap_seconds
@@ -40,6 +46,8 @@ class TileSwapper:
         self._aspect_tolerance = aspect_tolerance
         # Swaps waiting for the replacement's asset to load: old tile -> new tile
         self.pending: Dict[Tile, Tile] = {}
+        self._history = max(0, history)
+        self._rollbacks: Set[int] = set()  # id() of the pending tiles that roll back
 
     @staticmethod
     def start_clock(tile: Tile, now: float, swap_min: float, swap_max: float) -> None:
@@ -73,11 +81,51 @@ class TileSwapper:
         self._request_swap(tile)
         return tile in self.pending
 
+    def roll_back(self, tile: Tile) -> bool:
+        """
+        Swap `tile` back to the last asset in its history, as soon as that has
+        loaded. Pressed again before then, it goes one further back. False
+        (and logged) if there's nothing to go back to, or its type can't be
+        loaded now (e.g. the video cap).
+        """
+        pending = self.pending.get(tile)
+        base = pending if pending is not None and id(pending) in self._rollbacks else tile
+        if not base.history:
+            logger.info("Tile %s has no earlier asset to roll back to.", tile.meta_tile.resource_filename)
+            return False
+        meta_tile = base.history[-1]
+        cls = TILE_TYPES.get(meta_tile.type)
+        if cls is not None and not cls.can_select(replacing=tile):
+            logger.info("Can't roll back to %s now: no more %s tiles may be loaded.",
+                        meta_tile.resource_filename, meta_tile.type)
+            return False
+        new_tile = self._create_tile(meta_tile, tile.x)
+        if new_tile is None:
+            return False
+        new_tile.history = base.history[:-1]
+        self._drop(tile)  # a swap on its way, or a rollback this one goes past
+        self.pending[tile] = new_tile
+        self._rollbacks.add(id(new_tile))
+        logger.info("Rolling back %s to %s.", tile.meta_tile.resource_filename, meta_tile.resource_filename)
+        return True
+
     def cancel_all(self) -> None:
         """Drop every pending replacement (e.g. after a resize or when the strip is cleared)."""
-        for new_tile in self.pending.values():
-            new_tile.removed()
-        self.pending.clear()
+        for old_tile in list(self.pending):
+            self._drop(old_tile)
+
+    def _drop(self, old_tile: Tile) -> None:
+        """Forget old_tile's pending replacement, if any, and discard it."""
+        new_tile = self.pending.pop(old_tile, None)
+        if new_tile is not None:
+            self._rollbacks.discard(id(new_tile))
+            Transitions.release(new_tile)
+
+    def _history_after(self, old_tile: Tile) -> List[MetaTile]:
+        """The history a tile replacing old_tile gets: old's, with its asset added, the last `history` kept."""
+        if self._history <= 0:
+            return []
+        return [*old_tile.history, old_tile.meta_tile][-self._history:]
 
     # ------------------------------------------------------------------
     def _is_due(self, tile: Tile, screen_width: float, now: float) -> bool:
@@ -115,6 +163,7 @@ class TileSwapper:
             return
         new_tile = self._create_tile(new_meta, tile.x)
         if new_tile is not None:
+            new_tile.history = self._history_after(tile)
             self.pending[tile] = new_tile
 
     def _complete_pending(self, tiles: List[Tile], now: float) -> List[Tuple[Tile, Tile]]:
@@ -129,8 +178,9 @@ class TileSwapper:
                 # Old tile was culled before the replacement loaded, or the load failed
                 if new_tile.load_failed:
                     self._picker.disable(new_tile.meta_tile)
-                new_tile.removed()
-                del self.pending[old_tile]
+                    # e.g. archived since: rolling back again goes past it
+                    old_tile.history = [m for m in old_tile.history if m is not new_tile.meta_tile]
+                self._drop(old_tile)
                 continue
             if not new_tile.is_ready():
                 continue
@@ -140,6 +190,7 @@ class TileSwapper:
             Transitions.begin(new_tile, old_tile, now)
             tiles[i] = new_tile
             del self.pending[old_tile]
+            self._rollbacks.discard(id(new_tile))
             swapped.append((old_tile, new_tile))
             logger.debug("Swapped tile %s -> %s",
                          old_tile.meta_tile.resource_filename, new_tile.meta_tile.resource_filename)

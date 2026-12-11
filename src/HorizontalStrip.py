@@ -28,6 +28,7 @@ class StripConfig:
     scroll_ease_seconds: float = 0.75  # seconds to ease between speeds when a tile slows or stops the strip
     swap_aspect_tolerance: float = 0.0  # how far a swap's new aspect ratio may differ, as a fraction
     make_room_seconds: float = 1.5     # seconds the neighbours take to move when a swap changes a tile's width
+    history: int = 0                   # earlier assets each tile's place remembers, for rolling back
 
 
 @section_config
@@ -41,6 +42,7 @@ def strip_config() -> StripConfig:
         scroll_ease_seconds=max(0.0, settings.get_number("scroll ease seconds")),
         swap_aspect_tolerance=max(0.0, settings.get_number("tile swap aspect tolerance")),
         make_room_seconds=max(0.0, settings.get_number("tile swap make room seconds")),
+        history=max(0, settings.get_number("tile history", int)),
     )
 
 
@@ -96,7 +98,7 @@ class HorizontalStrip:
         self._gap_px = config.gap_px
         self.picker = AssetPicker()
         self.swapper = TileSwapper(self.picker, self._create_tile, config.swap_seconds,
-                                   config.swap_edge_margin, config.swap_aspect_tolerance)
+                                   config.swap_edge_margin, config.swap_aspect_tolerance, config.history)
         self._make_room_frames = config.make_room_seconds * REFERENCE_FPS
         self.rooms: List[MakeRoom] = []  # neighbours moving to fit swapped tiles of a new width
         self._tiles: List[Tile] = []  # kept sorted by x
@@ -451,6 +453,15 @@ class HorizontalStrip:
         if tile not in self._tiles:
             return False
         return self.swapper.swap_now(tile, self._now(time.monotonic()))
+
+    def roll_back(self, tile: Tile) -> bool:
+        """
+        Swap one of this strip's tiles back to its previous asset, through a
+        transition; see TileSwapper.roll_back. While paused, it waits for the resume.
+        """
+        if tile not in self._tiles:
+            return False
+        return self.swapper.roll_back(tile)
 
     def hit_test(self, x: float, y: float) -> Optional[Tile]:
         """Check if the given (x, y) coordinates are within any tile in this layout."""

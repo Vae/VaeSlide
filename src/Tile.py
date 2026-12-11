@@ -64,6 +64,9 @@ class Tile:
         # Seconds this tile's clock runs ahead of its strip's, from running while the strip was
         # paused (the focused tile; see HorizontalStrip.pause)
         self.clock_lead = 0.0
+        # The assets this tile's place showed before it, oldest first: a swap hands it on with the old
+        # asset added, and rolling back (the minus key) goes to the last one (see TileSwapper)
+        self.history: List[MetaTile] = []
 
     def describe(self) -> str:
         """One-line description, logged when the tile is left-clicked."""

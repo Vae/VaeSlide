@@ -10,7 +10,7 @@ from collections import Counter
 from typing import TYPE_CHECKING, List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QKeyEvent, QPainter
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QKeyEvent, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
 
 from src.AssetArchive import archive_tile
@@ -404,7 +404,32 @@ class ScrollWidgetMixin(_MixinBase):
     # Close on any input (screensaver behaviour)
     # ------------------------------------------------------------------
     def keyPressEvent(self, event) -> None:  # noqa: N802
+        """Minus (either one) rolls the tile under the cursor back; any other key quits."""
+        if event.key() == Qt.Key.Key_Minus:
+            with timed("key"):
+                self._roll_back_at(self._cursor_position())
+            return
         self.shutdown(f"key pressed ({_key_name(event)})")
+
+    def _cursor_position(self) -> QPointF:
+        """Where the mouse cursor is, in widget coordinates."""
+        return QPointF(self.mapFromGlobal(QCursor.pos()))
+
+    def _roll_back_at(self, position: QPointF) -> None:
+        """Roll the tile at `position` back to its previous asset; in single mode, the one tile, wherever it is."""
+        if self._single is not None:
+            self._single.roll_back()
+            return
+        if self._focus is not None:
+            # Like a right click: swapping the zoomed tile would end the zoom
+            logger.info("Rolling back is off while a tile is zoomed in.")
+            return
+        hit = self._tile_at(position)
+        if hit is None:
+            logger.info("Minus pressed at (%.0f, %.0f): no tile there, nothing to roll back.", position.x(), position.y())
+            return
+        tile, layer = hit
+        layer.layout.roll_back(tile)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         button = event.button()
