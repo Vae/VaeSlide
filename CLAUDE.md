@@ -55,7 +55,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 | `ScrollWidget.py` | `ScrollWidgetMixin` holds the widget's behaviour (layout, tick loop, `_paint_scene()`, input), plus the raster `EndlessScrollWidget`. Clicks go to `_click_while_focused` while a tile is zoomed, then `_click_tile`; anything they don't handle quits. `build_layers(assets)` gives each layer the assets of its `LayerConfig.pools`, filtered to its `LayerConfig.types`. |
 | `ScrollWidgetGL.py` | `GLEndlessScrollWidget`, which paints through the same `_paint_scene()` with QPainter on Qt's GL engine, and `opengl_available()`. |
 | `FrameStats.py` | The `--frame-stats` logger. |
-| `TileFocus.py` | Left-click zoom: `TileFocus` (one focused tile's zoom timing and drawing), `Backdrop` (the blurred layers behind it, rendered small and blurred with numpy). The widget pauses every strip (`HorizontalStrip.pause(keep)`) while it runs. |
+| `TileFocus.py` | Left-click zoom: `TileFocus` (one focused tile's zoom timing and drawing), `Backdrop` (the blurred layers behind it: copied from the screen and blurred by the `focus/` shaders, or painted small and blurred with numpy without GL, which is too slow to animate on large screens). The widget pauses every strip (`HorizontalStrip.pause(keep)`) while it runs. |
 | `AssetArchive.py` | Middle-click archiving: `archive_file()` and `archive_tile()`. |
 | `AssetLibrary.py` | `load_asset_pools(sources, media_cache)` returns `AssetPools`: every asset, the named pools, and the procedural tiles, which are in every pool. `for_layer(pools, types)` returns a layer's assets. Kept out of `AssetScanner.py`, which the tile modules import, so it can import `TILE_TYPES`. |
 | `FrameClock.py` | How much time a frame advances; see Animation. |
@@ -83,7 +83,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
 | `AppPaths.py` | `app_dir()` and `app_file()`: where the user's files are (see Running). |
 | `Diagnostics.py` | Logging (to the console and/or a rotating log file, see `log_handlers()`), excepthooks, faulthandler to `crash.log`, the Qt message handler. `main()` calls `install()`; importing any module has no side effects. |
 | `Version.py` | `VERSION`; see Releases under Checks and CI. |
-| `src/shaders/` | All GLSL: `common/` (the vertex shader, the fragment header and main), `tile/`, `overlay/`, `transition/` and `global/` (an `inputs.glsl` each, plus one file per effect). |
+| `src/shaders/` | All GLSL: `common/` (the vertex shader, the fragment header and main), `tile/`, `overlay/`, `transition/` and `global/` (an `inputs.glsl` each, plus one file per effect), and `focus/` (the zoom backdrop's passes). |
 
 ## Rules that matter
 
@@ -126,7 +126,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
   - Set uniforms with `GLShaders.set_uniform`/`set_sampler`, never PySide's `setUniformValue` with plain numbers; its overloads are ambiguous.
 - Shader programs are cached per context, keyed by the C++ context pointer (`shiboken6.getCppPointer`), not by `id()` of a PySide wrapper. The wrappers aren't stable, and keying by `id()` recompiled every shader on every draw.
   - Files are checked for changes every second and rebuilt. A failed rebuild keeps the previous program; a program that never built returns None, and callers fall back.
-  - `initializeGL` precompiles `Transitions.shader_programs() + TileShaders.shader_programs() + GlobalEffects.shader_programs()`. All three lists follow the settings.
+  - `initializeGL` precompiles `Transitions.shader_programs() + TileShaders.shader_programs() + GlobalEffects.shader_programs() + TileFocus.shader_programs()`. All four lists follow the settings.
 - `draw_quad` applies the painter's full transform (perspective included), opacity and clip. A shader quad therefore behaves like normal QPainter drawing inside any transition.
 - `TileTarget` FBOs need a depth/stencil attachment. QPainter's GL engine fills paths with the stencil buffer; without it, every non-rectangle fills its bounding box.
 - Delete GL objects only while their context is current: hand them to `defer_delete()`. `paintGL` calls `collect_garbage()` first thing each frame.

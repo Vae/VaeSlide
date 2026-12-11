@@ -5,16 +5,16 @@ import types
 import numpy as np
 import pytest
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QImage, QMouseEvent
+from PySide6.QtGui import QColor, QImage, QMouseEvent, QPainter
 
 import src.HorizontalStrip as strip_module
 import src.ScrollWidget as widget_module
 from src.AssetLibrary import AssetPools
 from src.ScrollLayer import LayerConfig
 from src.ScrollWidget import EndlessScrollWidget
-from src.TileFocus import FocusConfig, TileFocus, box_blur, fit_rect
+from src.TileFocus import Backdrop, FocusConfig, TileFocus, box_blur, fit_rect
 from src.TileVideo import TileVideo
-from helpers import make_strip, meta
+from helpers import make_strip, meta, mismatch, render_gl, render_raster
 
 
 @pytest.fixture
@@ -241,6 +241,44 @@ def test_box_blur_softens_edges_and_keeps_flat_areas(qapp):
     assert 0 < reds[19] < 255 and 0 < reds[20] < 255   # at the edge: blended
     assert list(reds) == sorted(reds)                  # a smooth ramp
     assert box_blur(image, 0) is image
+
+
+# In one part, and cut up like a desktop too wide for one texture (into sizes that shrink evenly: QPainter
+# rounds the edges of rectangles to whole pixels, the shader averages them)
+@pytest.mark.parametrize("part_size", [4096, 120])
+@pytest.mark.parametrize("blur", [3, 24])
+def test_gpu_backdrop_matches_the_cpu_one(gl, monkeypatch, part_size, blur):
+    size = (240, 160)
+    rect = QRectF(0, 0, *size)
+    cpu_renders = []
+    monkeypatch.setattr("src.GLDrawing.MAX_TARGET_SIZE", part_size)
+    render = Backdrop._render
+
+    def counted(rect, size, radius, paint_layers):
+        cpu_renders.append(size)
+        return render(rect, size, radius, paint_layers)
+
+    monkeypatch.setattr(Backdrop, "_render", staticmethod(counted))
+
+    def layers(painter: QPainter) -> None:  # different in every corner, so a flip or a shifted part shows
+        painter.fillRect(rect, QColor("#202040"))
+        painter.fillRect(QRectF(0, 0, 90, 60), QColor("red"))
+        painter.fillRect(QRectF(150, 30, 90, 60), QColor("white"))
+        painter.fillRect(QRectF(60, 100, 120, 60), QColor("lime"))
+
+    def paint(painter: QPainter) -> None:
+        layers(painter)
+        backdrop = Backdrop()
+        backdrop.update(painter, rect, blur, layers)
+        assert backdrop.ready
+        backdrop.draw(painter, rect, 0.8, 0.3)
+        backdrop.clear()
+        assert not backdrop.ready
+
+    on_gpu = render_gl(paint, size)
+    assert not cpu_renders
+    assert mismatch(on_gpu, render_raster(paint, size), tolerance=10) < 0.01
+    assert cpu_renders
 
 
 # ----------------------------------------------------------------------

@@ -9,14 +9,16 @@ it, advances it each frame, and paints it with paint_focus().
 """
 
 import logging
+import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable, Optional
+from typing import TYPE_CHECKING, Callable, List, Optional, Tuple
 
 import numpy as np
-from PySide6.QtCore import QRectF
-from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtCore import QRect, QRectF, QSize
+from PySide6.QtGui import QColor, QImage, QOpenGLFunctions, QPainter, QTransform
+from PySide6.QtOpenGL import QOpenGLShaderProgram
 
-from src import TileShaders, Transitions
+from src import GLContext, GLDrawing, GLShaders, TileShaders, Transitions
 from src.Settings import get_settings, section_config
 from src.Tile import Tile
 from src.Transitions import ease_in_out
@@ -157,40 +159,140 @@ def fit_rect(width: float, height: float, bounds: QRectF) -> QRectF:
 class Backdrop:
     """
     A blurred copy of the layers, drawn over them as a tile is focused. It's
-    rendered small (the blur hides the lost detail), blurred with numpy and
-    stretched back up. It is only re-rendered while the layers still move.
+    made small (the blur hides the lost detail) and stretched back up, and
+    only made again while the layers still move.
+
+    On the OpenGL renderer that all happens on the GPU: the layers already
+    painted this frame are copied from the screen, shrunk and blurred by
+    shaders (src/shaders/focus/). Otherwise, the layers are painted again into
+    a small image, blurred with numpy. That takes around 100 ms on large
+    screens, far too slow for every frame of an animation.
     """
     TARGET_RADIUS = 4.0  # blur radius in the small image's pixels; the downscale follows from it
 
     def __init__(self):
-        self.image: Optional[QImage] = None
+        self.image: Optional[QImage] = None      # made on the CPU...
+        self._on_gpu = False                     # ...or in _small[0]
+        self._screen: List[GLDrawing.TileTarget] = []  # the copied layers, in parts (see _parts)
+        self._small = (GLDrawing.TileTarget(), GLDrawing.TileTarget())
 
-    def update(self, width: int, height: int, blur: float, paint_layers: Callable[[QPainter], None]) -> None:
-        scale = min(1.0, self.TARGET_RADIUS / blur) if blur > 0 else 1.0
-        w, h = max(1, round(width * scale)), max(1, round(height * scale))
-        image = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+    @property
+    def ready(self) -> bool:
+        """True once update() has made a backdrop, until clear()."""
+        return self._on_gpu or self.image is not None
+
+    def clear(self) -> None:
+        """Forget the backdrop, and free its GL resources (deferred)."""
+        self.image = None
+        self._on_gpu = False
+        for target in (*self._screen, *self._small):
+            target.release()
+        self._screen = []
+
+    def update(self, painter: QPainter, rect: QRectF, blur: float, paint_layers: Callable[[QPainter], None]) -> None:
+        """
+        Make the backdrop for `rect`, the whole widget, with a blur radius of
+        `blur` px, > 0. `painter` is the widget's, and must have just painted the
+        layers: the GPU version copies them from the screen.
+        """
+        # No larger than a texture can be, either: that matters for a small blur on several monitors
+        scale = min(1.0, self.TARGET_RADIUS / blur, GLDrawing.MAX_TARGET_SIZE / max(rect.width(), rect.height()))
+        size = QSize(max(1, round(rect.width() * scale)), max(1, round(rect.height() * scale)))
+        radius = max(1, round(blur * scale))
+        self._on_gpu = GLContext.is_gl_painter(painter) and self._update_gl(painter, rect, size, radius)
+        self.image = None if self._on_gpu else self._render(rect, size, radius, paint_layers)
+
+    @staticmethod
+    def _render(rect: QRectF, size: QSize, radius: int, paint_layers: Callable[[QPainter], None]) -> QImage:
+        """The CPU version."""
+        image = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
         image.fill(QColor("black"))
         painter = QPainter(image)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        painter.scale(w / width, h / height)
+        painter.scale(size.width() / rect.width(), size.height() / rect.height())
         paint_layers(painter)
         painter.end()
-        self.image = box_blur(image, round(blur * scale))
+        return box_blur(image, radius)
+
+    def _update_gl(self, painter: QPainter, rect: QRectF, size: QSize, radius: int) -> bool:
+        """The GPU version, into _small[0]. False if a shader doesn't build."""
+        shrink, blur, stretch = (GLShaders.shader_program(*spec) for spec in BACKDROP_PROGRAMS)
+        if shrink is None or blur is None or stretch is None:
+            return False
+        state = GLDrawing.PaintState.of(painter, rect)
+        parts = _parts(state.target)
+        while len(self._screen) < len(parts):
+            self._screen.append(GLDrawing.TileTarget())
+        # Small pixels per screen pixel
+        sx, sy = size.width() / state.target.width(), size.height() / state.target.height()
+        sigma = math.sqrt(radius * (radius + 1))  # as wide as box_blur's three passes
+        whole = QRectF(0, 0, size.width(), size.height())
+        first, second = self._small
+
+        with GLContext.native_painting(painter) as gl:
+            # All the copies first: a bound target would be what capture() copies from
+            for target, part in zip(self._screen, parts, strict=False):
+                target.capture(gl, part, state)
+            with first.bound(gl, size):
+                for target, part in zip(self._screen, parts, strict=False):
+                    area = QRectF(part.x() * sx, part.y() * sy, part.width() * sx, part.height() * sy)
+                    _run(gl, shrink, target, GLDrawing.PaintState(area, QTransform(), 1.0, None, size),
+                         cell=(1.0 / sx, 1.0 / sy))
+            for source, target, direction in ((first, second, (1.0, 0.0)), (second, first, (0.0, 1.0))):
+                with target.bound(gl, size):
+                    _run(gl, blur, source, target.offscreen_state(whole), direction=direction, sigma=(sigma,))
+        return True
 
     def draw(self, painter: QPainter, rect: QRectF, amount: float, dim: float) -> None:
         """
         Fade the backdrop in over what's painted, by `amount` (0..1), darkened
-        by `dim`. Without an image (no blur), it only darkens.
+        by `dim`. Without one (no blur), it only darkens.
         """
         if amount <= 0.0:
             return
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         painter.setOpacity(painter.opacity() * amount)
-        if self.image is not None:
+        if self._on_gpu:
+            stretch = GLShaders.shader_program(*BACKDROP_PROGRAMS[2])
+            if stretch is not None:
+                state = GLDrawing.PaintState.of(painter, rect)
+                with GLContext.native_painting(painter) as gl:
+                    _run(gl, stretch, self._small[0], state)
+        elif self.image is not None:
             painter.drawImage(rect, self.image)
         painter.fillRect(rect, QColor(0, 0, 0, round(255 * dim)))
         painter.restore()
+
+
+# Backdrop's passes, in order: shrink the copied layers, blur them (once per direction), stretch them back up
+BACKDROP_PROGRAMS: Tuple[GLShaders.ProgramSpec, ...] = tuple(
+    (f"focus {name}", ("focus/inputs.glsl", f"focus/{name}.glsl")) for name in ("shrink", "blur", "stretch"))
+
+
+def shader_programs() -> List[GLShaders.ProgramSpec]:
+    """The programs the backdrop needs with the current settings, for precompiling."""
+    cfg = focus_config()
+    return list(BACKDROP_PROGRAMS) if cfg.enabled and cfg.blur > 0 else []
+
+
+def _parts(size: QSize) -> List[QRect]:
+    """`size` cut into parts that each fit a TileTarget: several monitors together can be larger than one."""
+    step = GLDrawing.MAX_TARGET_SIZE
+    return [QRect(x, y, min(step, size.width() - x), min(step, size.height() - y))
+            for y in range(0, size.height(), step) for x in range(0, size.width(), step)]
+
+
+def _run(gl: QOpenGLFunctions, program: QOpenGLShaderProgram, source: GLDrawing.TileTarget,
+         state: GLDrawing.PaintState, **uniforms: Tuple[float, ...]) -> None:
+    """One backdrop pass: `program` reading `source`, drawn as `state` says."""
+    def set_uniforms(p: QOpenGLShaderProgram) -> None:
+        GLShaders.set_sampler(p, "source", 0)
+        GLShaders.set_uniform(p, "size", source.size.width(), source.size.height())
+        for name, values in uniforms.items():
+            GLShaders.set_uniform(p, name, *values)
+
+    GLDrawing.draw_quad(gl, program, state, (source.texture_id,), set_uniforms)
 
 
 def box_blur(image: QImage, radius: int, passes: int = 3) -> QImage:

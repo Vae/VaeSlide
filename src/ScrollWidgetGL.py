@@ -11,7 +11,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtGui import QOffscreenSurface, QOpenGLContext, QSurfaceFormat
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
-from src import GLContext, GLShaders, GlobalEffects, TileShaders, Transitions
+from src import GLContext, GLShaders, GlobalEffects, TileFocus, TileShaders, Transitions
 from src.ScrollWidget import ScrollWidgetMixin
 from src.Settings import get_settings
 
@@ -93,7 +93,7 @@ class GLEndlessScrollWidget(ScrollWidgetMixin, QOpenGLWidget):
         # Compile now rather than on first use: no hitch the first time an effect
         # shows, and a broken shader is reported at launch
         GLShaders.precompile(Transitions.shader_programs() + TileShaders.shader_programs()
-                             + GlobalEffects.shader_programs())
+                             + GlobalEffects.shader_programs() + TileFocus.shader_programs())
 
     def paintGL(self) -> None:  # noqa: N802
         GLContext.collect_garbage()  # GL objects released since the last frame (context is current now)

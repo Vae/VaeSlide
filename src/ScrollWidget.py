@@ -284,15 +284,15 @@ class ScrollWidgetMixin(_MixinBase):
 
     def _paint_focus(self, painter: QPainter, focus: TileFocus) -> None:
         """The layers, the blurred backdrop fading in over them, and the zoomed tile on top."""
-        amount = focus.amount
-        if amount < 1.0 or focus.config.blur <= 0:
-            self._paint_layers(painter)  # hidden under the backdrop once it's fully in
-        if focus.config.blur > 0:
-            # Re-render only while the layers still move: once stopped, they stay as they are
-            moving = any(layer.layout.speed_factor > 0 for layer in self._layers)
-            if moving or self._backdrop.image is None:
-                self._backdrop.update(self.width(), self.height(), focus.config.blur, self._paint_layers)
-        self._backdrop.draw(painter, QRectF(self.rect()), amount, focus.config.dim)
+        amount, blur, rect = focus.amount, focus.config.blur, QRectF(self.rect())
+        # Make the backdrop again only while the layers still move: once stopped, they stay as they are
+        moving = any(layer.layout.speed_factor > 0 for layer in self._layers)
+        update = blur > 0 and (moving or not self._backdrop.ready)
+        if amount < 1.0 or blur <= 0 or update:  # else they're hidden under the backdrop
+            self._paint_layers(painter)
+        if update:
+            self._backdrop.update(painter, rect, blur, self._paint_layers)  # from the layers just painted
+        self._backdrop.draw(painter, rect, amount, focus.config.dim)
         focus.draw_tile(painter)
 
     # ------------------------------------------------------------------
@@ -304,7 +304,7 @@ class ScrollWidgetMixin(_MixinBase):
         for each in self._layers:
             each.pause(tile if each is layer else None)
         layer.layout.request_detail(tile, focus.target.height())
-        self._backdrop.image = None
+        self._backdrop.clear()
         self._focus = focus
 
     def _end_focus(self) -> None:
@@ -316,7 +316,7 @@ class ScrollWidgetMixin(_MixinBase):
         focus.layer.layout.request_detail(focus.tile)
         for layer in self._layers:
             layer.resume()
-        self._backdrop.image = None
+        self._backdrop.clear()
 
     def _screen_rect_at(self, position: QPointF) -> QRectF:
         """The monitor under `position` (widget coordinates), within this widget; the whole widget if unknown."""
