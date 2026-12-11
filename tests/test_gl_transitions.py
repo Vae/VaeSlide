@@ -123,6 +123,32 @@ def test_an_old_tile_of_another_width_matches_the_fallback(gl, quad_type, name, 
     gpu.effect.release()
 
 
+@pytest.mark.parametrize("progress", [0.0, 0.1, 0.3, 0.6, 1.0])
+@pytest.mark.parametrize("name", sorted(EFFECTS))
+def test_a_resizing_slot_matches_the_fallback(gl, quad_type, name, progress):
+    """Part way from the old tile's width to the new one's, over several frames of one GL context."""
+    _, new = pair(quad_type)
+    old = quad_type(meta("old", W - 30, H), float(TILE_X), H, None)
+    old.colors = [QColor(c) for c in ("red", "green", "blue", "yellow")]
+    for tile in (old, new):
+        tile.content_key = lambda tile=tile: id(tile)  # constant: the crop must still follow the slot
+    gpu = Transitions.ActiveTransition(EFFECTS[name](), old, 0.0, 1.0)
+    cpu = Transitions.ActiveTransition(EFFECTS[name](), old, 0.0, 1.0)
+    gpu.effect.draw_fallback = lambda *a: pytest.fail("fell back to QPainter")
+    gpu.progress = cpu.progress = progress
+    slot = QRectF()
+    canvas = helpers.GLCanvas(lambda p: gpu.draw(p, new, slot), CANVAS, (0, TILE_Y))
+    for width in (W - 30, W - 16, W - 4):
+        slot = QRectF(TILE_X, 0, width, H)
+        gl_image = canvas.grabFramebuffer().convertToFormat(QImage.Format.Format_ARGB32)
+        assert mismatch(gl_image, render_raster(lambda p, slot=slot: cpu.draw(p, new, slot))) < 0.03
+        outside = pixels(gl_image).copy()
+        outside[TILE_Y:TILE_Y + H, TILE_X:TILE_X + width] = 0
+        assert outside[..., :3].max() == 0
+    gpu.effect.release()
+    canvas.close()
+
+
 def test_shader_is_used_and_stays_inside_the_tile(gl, quad_type, monkeypatch):
     old, new = pair(quad_type)
     effect = MaskTransition(shape="noise", softness=0.1, rng=random.Random(1))

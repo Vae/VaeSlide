@@ -1,5 +1,6 @@
 """Transitions between a swapped tile's old and new asset."""
 
+import itertools
 import random
 import types
 
@@ -134,6 +135,102 @@ def test_an_old_tile_of_another_width_is_fitted_to_the_new_one(qapp, solid_type,
         assert color_at(image, x, 50) == OLD_COLOR, f"{name}: ({x}, 50) at the start"
     for x in (0, 24, 75, 99):
         assert color_at(image, x, 50) == QColor("black"), f"{name} drew at ({x}, 50)"
+
+
+def striped(solid_type, name, width, middle, sides):
+    """A tile 100 px high with 10 px of `sides` at its left and right edges, so crops and distortion show."""
+    tile = solid_type(meta(name, width, 100), 0.0, 100, None)
+
+    def draw(painter):
+        painter.fillRect(QRectF(tile.x, 0, width, 100), QColor(sides))
+        painter.fillRect(QRectF(tile.x + 10, 0, width - 20, 100), QColor(middle))
+
+    tile.draw = draw
+    return tile
+
+
+def row(paint) -> list:
+    """Colour names along the middle of a 200 x 100 image painted by `paint`."""
+    image = QImage(200, 100, QImage.Format.Format_ARGB32)
+    image.fill(QColor("black"))
+    painter = QPainter(image)
+    paint(painter)
+    painter.end()
+    return [image.pixelColor(x, 50).name() for x in range(200)]
+
+
+RED, YELLOW, BLUE, CYAN, BLACK = (QColor(c).name() for c in ("red", "yellow", "blue", "cyan", "black"))
+
+
+@pytest.mark.parametrize("name", sorted(TRANSITIONS))
+@pytest.mark.parametrize("old_width, new_width", [(100, 140), (140, 100)])
+def test_a_swap_starts_with_the_old_tile_in_its_own_shape(qapp, solid_type, name, old_width, new_width):
+    old = striped(solid_type, "old", old_width, "red", "yellow")
+    new = striped(solid_type, "new", new_width, "blue", "cyan")
+    old.x = new.x = 20.0
+    before = row(old.paint)
+    new.transition = ActiveTransition(TRANSITIONS[name](), old, 0.0, 1.0)
+    during = row(lambda p: Transitions.draw_tile(p, new, QRectF(20, 0, old_width, 100)))
+    # Effects with a QImage in between may blend a pixel at each edge
+    assert sum(a != b for a, b in zip(before, during, strict=True)) <= 4
+
+
+@pytest.mark.parametrize("name", sorted(TRANSITIONS))
+@pytest.mark.parametrize("progress", [0.0, 0.5, 1.0])
+def test_a_transition_stays_inside_the_slot(qapp, solid_type, name, progress):
+    old = striped(solid_type, "old", 100, "red", "red")
+    new = striped(solid_type, "new", 140, "blue", "blue")
+    new.x = 20.0
+    new.transition = ActiveTransition(TRANSITIONS[name](), old, 0.0, 1.0)
+    new.transition.progress = progress
+    colors = row(lambda p: Transitions.draw_tile(p, new, QRectF(20, 0, 120, 100)))
+    assert all(c == BLACK for c in colors[:20] + colors[140:])
+
+
+def test_pictures_are_cropped_or_enlarged_to_the_slot_but_not_distorted(qapp, solid_type):
+    tile = striped(solid_type, "new", 140, "blue", "cyan")
+    tile.x = 20.0
+    narrower = row(lambda p: Transitions.draw_tile(p, tile, QRectF(20, 0, 130, 100)))  # 5 px cropped from each side
+    assert (narrower.count(CYAN), narrower.count(BLUE)) == (10, 120)
+    wider = row(lambda p: Transitions.draw_tile(p, tile, QRectF(20, 0, 154, 100)))     # 10% larger
+    assert (wider.count(CYAN), wider.count(BLUE)) == (22, 132)
+    assert tile.x == 20.0
+
+
+@pytest.mark.parametrize("direction", [1.0, -1.0])
+def test_a_swapped_tile_resizes_gradually_on_the_strip(qapp, solid_type, clock, use_settings, direction):
+    """No jump in the strip's picture from the swap until the slot has its new width, after the transition too."""
+    use_settings({"tile transition": {"type": "fade", "seconds": 0.5}})
+    solid_type.draw = lambda self, painter: painter.fillRect(  # at whole pixels, like images and videos
+        QRectF(int(self.x), 0, self.width, self.height), self.color)
+    random.seed(3)
+    strip = make_strip([meta("square"), meta("wide", width=150)], swap=(100.0, 100.0), tolerance=0.6)
+    strip.scroll(direction * 1e-9)
+    old = min(strip.tiles, key=lambda t: abs(t.x - 400))
+    for t in strip.tiles:
+        t.color = QColor("green")
+    old.color = QColor("red")
+    assert strip.swap_now(old)
+    strip.scroll(0.0, frames=0.0)
+    new = next(t for t in strip.tiles if t.transition is not None)
+    new.color = QColor("red")
+    green = QColor("green").name()
+    widths = []
+    for _ in range(61):
+        image = QImage(1000, 100, QImage.Format.Format_ARGB32)
+        image.fill(QColor("black"))
+        painter = QPainter(image)
+        strip.draw(painter)
+        painter.end()
+        colors = [image.pixelColor(x, 50).name() for x in range(int(new.x) - 60, int(new.x) + 220)]
+        assert BLACK not in colors  # no gaps
+        widths.append(sum(c != green for c in colors))
+        clock.now += 1 / 60
+        strip.scroll(0.0, frames=1.0)
+    assert new.transition is None
+    assert widths[0] == old.width and widths[-1] == new.width
+    assert widths == sorted(widths, reverse=new.width < old.width)
+    assert max(abs(b - a) for a, b in itertools.pairwise(widths)) <= 3
 
 
 @pytest.mark.parametrize("name", sorted(TRANSITIONS))

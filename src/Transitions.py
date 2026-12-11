@@ -243,51 +243,86 @@ class ActiveTransition:
         self.progress = 1.0 if self.duration <= 0 else min(1.0, max(0.0, (now - self.start) / self.duration))
         return self.progress >= 1.0
 
-    def draw(self, painter: QPainter, new: Tile) -> None:
-        # The old tile rides along with the slot as it scrolls, centred on it
-        self.old.x = new.x + (new.width - self.old.width) / 2
-        old = self.old if self.old.width == new.width else cast(Tile, CoverView(self.old, new))
-        self.effect.draw(painter, old, new, self.progress)
+    def draw(self, painter: QPainter, new: Tile, slot: Optional[QRectF] = None) -> None:
+        """
+        Draw the pair in `slot`, the place they have on the strip now (None =
+        the new tile's own rectangle). The effect always works in the new
+        tile's rectangle, which is then squeezed or stretched onto the slot:
+        effects prepare things for one size (a random mask, falling blocks),
+        so the size they see must not change while the slot's does. The
+        pictures themselves aren't distorted; SlotView makes up for it.
+        """
+        rect = tile_rect(new)
+        if slot is None or _same_rect(slot, rect):
+            # The old tile rides along with the new one as it scrolls
+            self.old.x = new.x
+            old = self.old if self.old.width == new.width else cast(Tile, SlotView(self.old, rect, rect))
+            self.effect.draw(painter, old, new, self.progress)
+            return
+        painter.save()
+        painter.translate(slot.x(), 0.0)
+        painter.scale(slot.width() / rect.width(), 1.0)
+        painter.translate(-rect.x(), 0.0)
+        self.effect.draw(painter, cast(Tile, SlotView(self.old, rect, slot)), cast(Tile, SlotView(new, rect, slot)),
+                         self.progress)
+        painter.restore()
 
 
-class CoverView:
+class SlotView:
     """
-    An old tile of a different width than the new one (a swap within the
-    aspect tolerance), seen by a transition as if it had the new tile's
-    size: it paints scaled up to cover the new tile's rectangle, centred, and
-    cropped to it. Everything else is the old tile's.
+    A tile shown in a slot of another width than its own: during and after a
+    swap within the aspect tolerance, while the slot goes from the old tile's
+    width to the new one's. The picture is centred in the slot and keeps its
+    shape: cropped when the slot is narrower, scaled up to cover it when it's wider.
+
+    To a transition it looks like a tile with the rectangle `rect`, which the
+    painter maps onto `slot`. Everything else is the tile's.
     """
 
-    def __init__(self, tile: Tile, new: Tile):
+    def __init__(self, tile: Tile, rect: QRectF, slot: QRectF):
         self._tile = tile
-        self._new = new
+        self._rect = rect
+        self._slot = slot
 
     def __getattr__(self, name: str):
         return getattr(self._tile, name)
 
     @property
     def x(self) -> float:
-        return self._new.x
+        return self._rect.x()
 
     @property
     def width(self) -> int:
-        return self._new.width
+        return round(self._rect.width())
 
     @property
     def right(self) -> float:
-        return self._new.right
+        return self._rect.right()
+
+    def content_key(self) -> object:
+        key = self._tile.content_key()
+        return None if key is None else (key, self._slot.width())  # the crop changes with the slot
 
     def paint(self, painter: QPainter) -> None:
-        tile, rect = self._tile, tile_rect(self._new)
-        scale = max(1.0, rect.width() / max(1, tile.width))
-        centre = rect.center()
+        tile, rect = self._tile, self._rect
+        scale = max(1.0, self._slot.width() / max(1, tile.width))
+        squeeze = self._slot.width() / rect.width()  # what the painter does to the width on the way to the slot
         painter.save()
         painter.setClipRect(rect, Qt.ClipOperation.IntersectClip)
-        painter.translate(centre)
-        painter.scale(scale, scale)
-        painter.translate(-centre)
-        tile.paint(painter)
-        painter.restore()
+        painter.translate(rect.center())
+        painter.scale(scale / squeeze, scale)
+        painter.translate(-tile.width / 2, -tile.height / 2)
+        # At the origin: tiles round their position to whole pixels, which could leave a gap at an edge
+        x, tile.x = tile.x, 0.0
+        try:
+            tile.paint(painter)
+        finally:
+            tile.x = x
+            painter.restore()
+
+
+def _same_rect(a: QRectF, b: QRectF) -> bool:
+    return abs(a.left() - b.left()) < 0.01 and abs(a.right() - b.right()) < 0.01
 
 
 def begin(new: Tile, old: Tile, now: float) -> None:
@@ -325,9 +360,17 @@ def _discard(tile: Tile) -> None:
     tile.removed()
 
 
-def draw_tile(painter: QPainter, tile: Tile) -> None:
-    """Draw a tile, through its transition if one is running. Its overlays go on top: TileShaders.draw_overlays."""
+def draw_tile(painter: QPainter, tile: Tile, slot: Optional[QRectF] = None) -> None:
+    """
+    Draw a tile in `slot`, its place on the strip (None = its own rectangle; see
+    HorizontalStrip.slot_rect), through its transition if one is running. Its
+    overlays go on top: TileShaders.draw_overlays.
+    """
+    if slot is not None and slot.width() < 1.0:
+        return
     if tile.transition is not None:
-        tile.transition.draw(painter, tile)
-    else:
+        tile.transition.draw(painter, tile, slot)
+    elif slot is None or _same_rect(slot, tile_rect(tile)):
         tile.paint(painter)
+    else:
+        SlotView(tile, slot, slot).paint(painter)  # the transition is over, but the slot is still resizing

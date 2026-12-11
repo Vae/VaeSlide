@@ -1,4 +1,5 @@
 import logging
+import math
 import time
 from dataclasses import dataclass
 from typing import List, Optional
@@ -282,7 +283,7 @@ class HorizontalStrip:
         `new` has just replaced `old` at old.x. If it's wider or narrower,
         keep the edge on the side tiles leave from where it was, and start
         moving the tiles on the side they enter from over to fit it. Until
-        they get there, the tiles overlap or leave a gap.
+        they get there, both tiles are drawn fitted to the slot (see slot_rect).
         """
         for room in self.rooms:
             if room.anchor is old:
@@ -455,7 +456,12 @@ class HorizontalStrip:
 
     def draw(self, painter: QPainter) -> None:
         for tile in self._tiles:
-            Transitions.draw_tile(painter, tile)
+            slot = self.slot_rect(tile)
+            if any(room.anchor is tile for room in self.rooms):
+                # Tiles are drawn at whole pixels (rounded down), so this meets its neighbours exactly
+                left, right = math.floor(slot.left()), math.floor(slot.right())
+                slot = QRectF(left, 0.0, right - left, slot.height())
+            Transitions.draw_tile(painter, tile, slot)
         for tile in self._tiles:  # over every tile, so neighbours don't cover them
             TileShaders.draw_overlays(painter, tile, self.slot_rect(tile))
 

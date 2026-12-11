@@ -94,7 +94,7 @@ class Settings(SettingsSection):
         # How far a swapped-in asset's aspect ratio may differ from the old one's, as a fraction:
         # 0.15 = up to 15% wider or narrower at the same height. 0 = exactly the same ratio
         "tile swap aspect tolerance": 0.15,
-        # Seconds the neighbouring tiles take to move over when a swap makes a tile wider or narrower
+        # Seconds a tile takes to change width when a swap makes it wider or narrower, its neighbours moving over with it
         "tile swap make room seconds": 1.5,
         # Seconds a layer takes to slow to a stop (or speed back up) when a tile holds its
         # scroll, e.g. a long video playing through ("tile video" section). 0 = instantly

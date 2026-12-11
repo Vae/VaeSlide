@@ -131,10 +131,11 @@ class TileFocus:
         painter.translate(rect.x(), rect.y())
         painter.scale(rect.width() / self.tile.width, rect.height() / self.tile.height)
         painter.translate(-self.tile.x, 0.0)
-        Transitions.draw_tile(painter, self.tile)
         # The slot may have been caught mid-resize by the pause: ease to the tile's own rectangle
-        slot, own = self.layer.layout.slot_rect(self.tile), Transitions.tile_rect(self.tile)
-        TileShaders.draw_overlays(painter, self.tile, lerp_rect(slot, own, self.amount))
+        own = Transitions.tile_rect(self.tile)
+        slot = lerp_rect(self.layer.layout.slot_rect(self.tile), own, self.amount)
+        Transitions.draw_tile(painter, self.tile, slot)
+        TileShaders.draw_overlays(painter, self.tile, slot)
         painter.restore()
 
 
