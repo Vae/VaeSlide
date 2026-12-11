@@ -1,5 +1,6 @@
 """The media history (.media_history.txt): every asset shown, one per line."""
 
+import json
 import logging
 import os
 import types
@@ -9,12 +10,17 @@ import pytest
 import src.HorizontalStrip as strip_module
 import src.SingleScene as single_module
 from src.HorizontalStrip import HorizontalStrip, StripConfig
-from src.MediaHistory import MediaHistory
+from src.MediaCache import MediaCache
+from src.MediaHistory import MediaHistory, fold_into_cache
 from src.SingleScene import SingleConfig, SingleScene
 from src.Tile import TileContext
 from helpers import meta
 
 WIDTH, HEIGHT = 1000, 100  # 100 x 100 tiles: ten on screen, one in the buffer past the right edge
+
+
+def posix(path) -> str:
+    return str(path).replace("\\", "/")
 
 
 @pytest.fixture
@@ -122,3 +128,74 @@ def test_a_write_failure_is_logged_once_and_recording_stops(tmp_path, caplog):
         history.record(meta("a"))
         history.record(meta("b"))
     assert caplog.text.count("Could not write to the media history") == 1
+
+
+def cache_with(tmp_path, *names, uses=0):
+    """A saved media cache holding 64 x 48 files of these names in tmp_path, each with `uses` uses."""
+    path = tmp_path / "cache.json"
+    path.write_text(json.dumps({posix(tmp_path / n): [64, 48, uses] for n in names}), encoding="utf-8")
+    return MediaCache(str(path))
+
+
+def saved_uses(cache):
+    with open(cache.cache_file, encoding="utf-8") as f:
+        return {k.rsplit("/", 1)[1]: v[2] for k, v in json.load(f).items()}
+
+
+def test_startup_adds_the_history_to_the_saved_counts_then_empties_it(tmp_path, caplog):
+    cache = cache_with(tmp_path, "a.png", "b.png", "c.png", uses=3)
+    history = tmp_path / ".media_history.txt"
+    history.write_text("\n".join([posix(tmp_path / "a.png"), "maze:0", posix(tmp_path / "a.png"),
+                                   posix(tmp_path / "b.png"), posix(tmp_path / "gone.png")]) + "\n",
+                       encoding="utf-8")
+    with caplog.at_level(logging.INFO):
+        fold_into_cache(cache, str(history))
+    assert saved_uses(cache) == {"a.png": 5, "b.png": 4, "c.png": 3}
+    assert history.read_text(encoding="utf-8") == ""
+    assert "Counted 3 of 5 media history lines" in caplog.text
+    fold_into_cache(cache, str(history))  # the next start: nothing new, nothing counted twice
+    assert saved_uses(cache) == {"a.png": 5, "b.png": 4, "c.png": 3}
+
+
+def test_the_running_app_only_writes_the_history(tmp_path, tile_type, clock):
+    cache = cache_with(tmp_path, "a.png")
+    history = MediaHistory(str(tmp_path / ".media_history.txt"))
+    history.record(meta(posix(tmp_path / "a.png")))
+    assert cache.uses(str(tmp_path / "a.png")) == 0 and lines(history) == [posix(tmp_path / "a.png")]
+
+
+def test_without_a_history_nothing_changes(tmp_path):
+    cache = cache_with(tmp_path, "a.png", uses=2)
+    before = (tmp_path / "cache.json").read_text(encoding="utf-8")
+    fold_into_cache(cache, str(tmp_path / "missing.txt"))
+    assert (tmp_path / "cache.json").read_text(encoding="utf-8") == before
+    assert not (tmp_path / "missing.txt").exists()
+
+
+def test_the_history_is_kept_when_the_cache_cannot_be_saved(tmp_path, monkeypatch, caplog):
+    cache = cache_with(tmp_path, "a.png")
+    history = tmp_path / ".media_history.txt"
+    history.write_text(posix(tmp_path / "a.png") + "\n", encoding="utf-8")
+    monkeypatch.setattr(cache, "save_cache", lambda: False)
+    with caplog.at_level(logging.WARNING):
+        fold_into_cache(cache, str(history))
+    assert history.read_text(encoding="utf-8") == posix(tmp_path / "a.png") + "\n"
+    assert "counted at the next start" in caplog.text
+
+
+def test_an_old_cache_without_counts_starts_them_at_zero(tmp_path):
+    path = tmp_path / "old.json"
+    path.write_text(json.dumps({posix(tmp_path / "a.png"): [64, 48]}), encoding="utf-8")
+    cache = MediaCache(str(path))
+    assert (cache.get_dimensions(str(tmp_path / "a.png")), cache.uses(str(tmp_path / "a.png"))) == ((64, 48), 0)
+    cache.save_cache()
+    assert json.loads(path.read_text(encoding="utf-8")) == {posix(tmp_path / "a.png"): [64, 48, 0]}
+    assert not (tmp_path / "old.json.tmp").exists()
+
+
+def test_a_broken_cache_entry_starts_an_empty_cache(tmp_path, caplog):
+    path = tmp_path / "bad.json"
+    path.write_text(json.dumps({"C:/a.png": "wide"}), encoding="utf-8")
+    with caplog.at_level(logging.WARNING):
+        cache = MediaCache(str(path))
+    assert cache.get_dimensions("C:/a.png") is None and "Failed to load media cache" in caplog.text

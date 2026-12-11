@@ -27,6 +27,10 @@ class MetaTile:
     resource_filename: str
     json_filename: str
 
+    # Times the file was shown before this run, from .media_cache.json (AssetLibrary.with_uses).
+    # None = not tracked: procedural tiles, which aren't files
+    uses: Optional[int] = None
+
 
 @dataclass(frozen=True)
 class TileContext:

@@ -5,7 +5,7 @@ import json
 import pytest
 from PIL import Image
 
-from src.AssetLibrary import load_asset_pools
+from src.AssetLibrary import AssetPools, load_asset_pools, with_uses
 from src.AssetScanner import AssetScanner, AssetSource, list_media_files, read_asset_sources
 from src.MediaCache import MediaCache
 from src.Tile import TileContext
@@ -419,3 +419,25 @@ def test_an_old_cache_with_backslashes_is_converted(tmp_path):
     assert cache.get_dimensions(posix(tmp_path / "a.png")) == (64, 48)
     cache.save_cache()
     assert "\\\\" not in path.read_text(encoding="utf-8")
+
+
+def test_with_uses_gives_each_file_its_count_and_keeps_one_metatile_per_file(tmp_path, media_cache):
+
+    a, b, maze = meta(posix(tmp_path / "a.png")), meta(posix(tmp_path / "b.png")), meta("maze:0")
+    media_cache.add_dimensions(a.resource_filename, 100, 100)
+    media_cache.add_dimensions(b.resource_filename, 100, 100)
+    media_cache.add_use(a.resource_filename)
+    media_cache.add_use(a.resource_filename)
+    pools = AssetPools(all=[a, b, maze], pools={"x": [a, maze], "y": [a, b, maze]}, procedural=[maze])
+    result = with_uses(pools, media_cache)
+    new_a, new_b, new_maze = result.all
+    assert (new_a.uses, new_b.uses, new_maze.uses) == (2, 0, None)
+    assert result.pools["x"][0] is new_a and result.pools["y"][0] is new_a and result.pools["y"][1] is new_b
+    assert new_maze is maze and result.procedural == [maze]
+    assert a.uses is None  # the originals are left as they were
+
+
+def test_images_sized_by_a_sidecar_are_cached_so_their_uses_count(tmp_path, media_cache):
+    make_image(tmp_path, "a.png", (300, 200), sidecar={"weight": 2, "width": 300, "height": 200})
+    TileImageScanner().scan(media_cache, posix(tmp_path))
+    assert media_cache.get_dimensions(str(tmp_path / "a.png")) == (300, 200)

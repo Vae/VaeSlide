@@ -99,6 +99,9 @@ class TileImageScanner(AssetScanner):
                 except OSError as exc:
                     logger.warning("Skipping %s: could not read its size (%s)", image_path, exc)
                     continue
+            elif media_cache.get_dimensions(image_path) is None:
+                # Sized by its sidecar, but cached too: the cache is where the file's uses are counted
+                media_cache.add_dimensions(image_path, width, height)
 
             meta_tiles.append(MetaTile(weight=weight, type=TileImage.TYPE, json_filename=json_path,
                                        resource_filename=image_path, width=width, height=height))

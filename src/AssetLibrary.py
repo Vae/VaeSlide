@@ -18,7 +18,7 @@ AssetScanner, so AssetScanner can't import the tile registry back.
 
 import logging
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Collection, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from src.AppPaths import app_file
@@ -62,6 +62,32 @@ class AssetPools:
             return assets
         allowed = set(types)
         return [m for m in assets if m.type in allowed]
+
+
+def with_uses(pools: AssetPools, media_cache: MediaCache) -> AssetPools:
+    """
+    The same pools, with each file's MetaTile.uses read from the media cache
+    (0 if it isn't there), for the pickers' starting weights. Call once the
+    media history has been counted into the cache. Files keep one MetaTile
+    each, shared by every pool; procedural tiles are left untracked.
+    """
+    procedural = {id(mt) for mt in pools.procedural}
+    updated: Dict[int, MetaTile] = {}
+
+    def tracked(meta_tile: MetaTile) -> MetaTile:
+        if id(meta_tile) in procedural:
+            return meta_tile
+        if id(meta_tile) not in updated:
+            updated[id(meta_tile)] = replace(meta_tile, uses=media_cache.uses(meta_tile.resource_filename))
+        return updated[id(meta_tile)]
+
+    result = AssetPools(all=[tracked(mt) for mt in pools.all],
+                        pools={name: [tracked(mt) for mt in assets] for name, assets in pools.pools.items()},
+                        procedural=list(pools.procedural))
+    shown = [mt.uses for mt in updated.values() if mt.uses]
+    logger.info("Weights from past showings: %d of %d files shown before, %d times in all, at most %d.",
+                len(shown), len(updated), sum(shown), max(shown, default=0))
+    return result
 
 
 FileKey = Tuple[str, str]  # (tile type, normalized path)

@@ -183,3 +183,59 @@ def test_video_weight_multiplier(use_settings, monkeypatch, factor, count, expec
 def test_video_swap_seconds_come_from_its_section(use_settings):
     use_settings({"tile video": {"tile swap seconds": [30, 60.5]}})
     assert counted_video().swap_seconds((1.0, 2.0)) == (30.0, 60.5)
+
+
+# ----------------------------------------------------------------------
+# Starting weights from past uses (MetaTile.uses, "weight per use")
+# ----------------------------------------------------------------------
+def test_each_past_use_lowers_the_starting_weight_from_the_least_used(use_settings):
+    use_settings({"weight per use": 0.5})
+    a, b, c = meta("a", weight=8.0, uses=100), meta("b", weight=8.0, uses=101), meta("c", weight=8.0, uses=103)
+    picker = picker_of(a, b, c)
+    # Counted from the least-used file, so large counts don't shrink everything to 0
+    assert (picker.weight(a), picker.weight(b), picker.weight(c)) == (8.0, 4.0, 1.0)
+
+
+def test_unseen_files_come_first_and_untracked_tiles_keep_their_weight(use_settings):
+    use_settings({"weight per use": 0.5})
+    new, seen, maze = meta("new", uses=0), meta("seen", uses=2), meta("maze:0")
+    picker = picker_of(new, seen, maze)
+    assert (picker.weight(new), picker.weight(seen), picker.weight(maze)) == (1.0, 0.25, 1.0)
+
+
+def test_the_setting_sets_how_much_a_use_counts(use_settings):
+    use_settings({"weight per use": 0.9})
+    picker = picker_of(meta("a", uses=0), meta("b", uses=2))
+    assert picker.weight(picker._assets[1]) == pytest.approx(0.81)
+    use_settings({"weight per use": 1.0})
+    picker = picker_of(meta("a", uses=0), meta("b", uses=50))
+    assert picker.weight(picker._assets[1]) == 1.0  # past uses don't matter
+
+
+@pytest.mark.parametrize("bad", [0, -0.5, 1.5, "half"])
+def test_an_invalid_weight_per_use_falls_back_to_halving(use_settings, caplog, bad):
+    use_settings({"weight per use": bad})
+    picker = picker_of(meta("a", uses=0), meta("b", uses=1))
+    assert picker.weight(picker._assets[1]) == 0.5
+
+
+def test_picks_still_halve_on_top_of_past_uses(tile_type, use_settings):
+    tile_type("fake")
+    use_settings({"weight per use": 0.5})
+    a, b = meta("a", weight=8.0, uses=0), meta("b", weight=8.0, uses=1)
+    picker = picker_of(a, b)
+    picker.pick([b])
+    assert picker.weight(b) == 2.0
+
+
+def test_past_uses_shift_the_odds(tile_type, use_settings):
+    tile_type("fake")
+    use_settings({"weight per use": 0.5})
+    random.seed(4)
+    fresh, worn = meta("fresh", uses=0), meta("worn", uses=3)
+    counts = {fresh: 0, worn: 0}
+    for _ in range(3000):
+        picked = AssetPicker([fresh, worn]).pick()  # a new picker each time: only the starting weights
+        assert picked is not None
+        counts[picked] += 1
+    assert 6 < counts[fresh] / counts[worn] < 11  # 8 to 1

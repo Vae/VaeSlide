@@ -31,10 +31,10 @@ from PySide6.QtWidgets import QApplication
 
 from src import Diagnostics, Stopwatch
 from src.AppPaths import app_file, is_frozen
-from src.AssetLibrary import DEFAULT_MEDIA_CACHE_PATH, load_asset_pools
+from src.AssetLibrary import DEFAULT_MEDIA_CACHE_PATH, load_asset_pools, with_uses
 from src.AssetScanner import read_asset_sources
 from src.MediaCache import MediaCache
-from src.MediaHistory import MediaHistory
+from src.MediaHistory import MediaHistory, fold_into_cache
 from src.ScrollWidget import MODES, EndlessScrollWidget, ScrollWidgetMixin
 from src.ScrollWidgetGL import GLEndlessScrollWidget, opengl_available
 from src.Settings import SettingsError, get_settings, write_default_settings
@@ -99,6 +99,7 @@ def main() -> None:
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(True)
 
+    media_cache = MediaCache(DEFAULT_MEDIA_CACHE_PATH)
     try:
         widget = create_widget(args.renderer, fullscreen=not args.window, speed_scale=args.speed,
                                frame_stats=args.frame_stats, mode=args.mode, media_history=MediaHistory())
@@ -109,7 +110,11 @@ def main() -> None:
         sys.exit(1)
 
     # Asset folders from assets.json (missing and "#"-disabled folders are skipped), then procedural types
-    widget.build_layers(load_asset_pools(read_asset_sources(), MediaCache(DEFAULT_MEDIA_CACHE_PATH)))
+    pools = load_asset_pools(read_asset_sources(), media_cache)
+    # The last run's uses into the cache's totals, saved, then a fresh history for this run
+    fold_into_cache(media_cache)
+    # Starting weights from every file's uses so far
+    widget.build_layers(with_uses(pools, media_cache))
     widget.show()
     Stopwatch.start(get_settings().get_number("slow frame ms"))  # from here on: loading isn't a slow frame
 

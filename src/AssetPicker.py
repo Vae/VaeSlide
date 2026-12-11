@@ -4,17 +4,44 @@ AssetPicker: decides which asset a strip shows next.
 Each strip has its own picker, so each layer has independent odds. The
 MetaTiles themselves are shared between strips and never modified; the
 picker keeps its own current weight for each one.
+
+Weights carry over between runs: a file's starting weight is its
+MetaTile.weight times "weight per use" for each time it was shown before
+(MetaTile.uses, from .media_cache.json), counted from the least-shown file in
+the pool. Counting from there keeps weights from shrinking to 0 as the counts
+grow, and only the differences matter to the odds.
 """
 
 import bisect
+import logging
 import math
 import random
 from typing import Dict, Iterable, List, Optional, Tuple
 
+from src.Settings import Settings, get_settings
 from src.Tile import MetaTile, Tile
 from src.TileTypes import TILE_TYPES
 
+logger = logging.getLogger(__name__)
+
 AspectKey = Tuple[int, int]
+
+
+def weight_per_use() -> float:
+    """The "weight per use" setting: more than 0 and up to 1, or the default."""
+    factor = get_settings().get_number("weight per use", float)
+    if 0 < factor <= 1:
+        return factor
+    default = Settings.DEFAULTS["weight per use"]
+    logger.warning('Setting "weight per use" must be more than 0 and at most 1, got %r. Using %r.', factor, default)
+    return default
+
+
+def starting_weights(assets: List[MetaTile]) -> Dict[MetaTile, float]:
+    """Each asset's MetaTile.weight, times "weight per use" per showing more than the least-shown file's."""
+    floor = min((mt.uses for mt in assets if mt.uses is not None), default=0)
+    factor = weight_per_use()
+    return {mt: float(mt.weight) * (1.0 if mt.uses is None else factor ** (mt.uses - floor)) for mt in assets}
 
 
 def aspect_key(meta_tile: MetaTile) -> Optional[AspectKey]:
@@ -54,9 +81,9 @@ class AssetPicker:
         self.set_assets(assets)
 
     def set_assets(self, assets: Iterable[MetaTile]) -> None:
-        """Replace the pool; every asset starts at its MetaTile.weight."""
+        """Replace the pool; every asset starts at its MetaTile.weight, lowered by its past uses."""
         self._assets = list(assets)
-        self._weights = {mt: float(mt.weight) for mt in self._assets}
+        self._weights = starting_weights(self._assets)
         aspects = ((log_aspect(mt), mt) for mt in self._assets)
         self._by_aspect = sorted(((a, mt) for a, mt in aspects if a is not None), key=lambda pair: pair[0])
         self._aspects = [a for a, _ in self._by_aspect]

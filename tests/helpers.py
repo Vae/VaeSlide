@@ -1,5 +1,7 @@
 """Plain helpers shared by the tests (fixtures live in conftest.py)."""
 
+from typing import Optional
+
 import numpy as np
 import shiboken6
 from PySide6.QtGui import QColor, QImage, QPainter
@@ -10,10 +12,11 @@ from src.HorizontalStrip import HorizontalStrip, StripConfig
 from src.Tile import MetaTile, TileContext
 
 
-def meta(name: str, width: int = 100, height: int = 100, type: str = "fake", weight: float = 1.0) -> MetaTile:
+def meta(name: str, width: int = 100, height: int = 100, type: str = "fake", weight: float = 1.0,
+         uses: Optional[int] = None) -> MetaTile:
     """A MetaTile for tests."""
     return MetaTile(weight=weight, type=type, width=width, height=height,
-                    resource_filename=name, json_filename="")
+                    resource_filename=name, json_filename="", uses=uses)
 
 
 def make_strip(metas, width=1000, height=100, gap=0, swap=(0.0, 0.0), margin=0.0, ease=0.0,

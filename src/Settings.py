@@ -107,6 +107,11 @@ class Settings(SettingsSection):
         "tile swap make room seconds": 1.5,
         # How many earlier assets each tile's place remembers, for the minus key to roll back to; 0 = none
         "tile history": 10,
+        # Each time a file has been shown (its count in .media_cache.json), its starting weight is
+        # multiplied by this, counted from the least-shown file in the layer: with 0.5, a file shown
+        # 3 times more than another is 8 times less likely. Within a run, each pick still halves the
+        # weight. More than 0 and up to 1; 1 = past showings don't matter
+        "weight per use": 0.5,
         # Seconds a layer takes to slow to a stop (or speed back up) when a tile holds its
         # scroll, e.g. a long video playing through ("tile video" section). 0 = instantly
         "scroll ease seconds": 0.75,
