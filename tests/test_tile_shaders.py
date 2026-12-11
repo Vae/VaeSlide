@@ -433,8 +433,33 @@ def test_pan_and_zoom_magnifies_a_larger_texture(gl, use_settings, quad_type):
     assert sizes[:2] == [(W * 3 // 2, H * 3 // 2), (W, H)]
 
 
+def test_pan_and_zoom_has_no_wrinkles(gl, use_settings, tile_type):
+    """Evenly spaced soft stripes stay even when zoomed: no pixel columns are dropped or repeated."""
+    Stripes = tile_type("stripes")
+    period = 8.0  # px on screen, before the zoom
+
+    def draw(self, painter):
+        detail = 4  # the picture is finer than its texture, as a photo is
+        image = QImage(W * detail, 1, QImage.Format.Format_RGB32)
+        for x in range(W * detail):
+            v = round(127.5 + 100 * math.sin(2 * math.pi * (x + 0.5) / detail / period))
+            image.setPixelColor(x, 0, QColor(v, v, v))
+        image = image.scaled(round(W * shader.detail()), 1, Qt.AspectRatioMode.IgnoreAspectRatio,
+                             Qt.TransformationMode.SmoothTransformation)
+        painter.drawImage(QRectF(self.x, 0, self.width, self.height), image)
+
+    Stripes.draw = draw
+    tile = Stripes(meta("s", W, H), float(X), H, None)
+    zoom = 1.13
+    shader = pan_zoom(zoom)
+    tile.shaders = [shader]
+    row = pixels(gl_image(tile.paint))[Y + H // 2, X:X + W, 0]
+    ideal = [127.5 + 100 * math.sin(2 * math.pi * (W / 2 + (x + 0.5 - W / 2) / zoom) / period) for x in range(W)]
+    assert max(abs(a - b) for a, b in zip(row[3:-3], ideal[3:-3], strict=True)) < 20
+
+
 def test_shaded_tiles_stay_sharp_at_fractional_positions(gl, use_settings, quad_type):
-    """The texture holds the tile's exact pixels wherever it is on the strip."""
+    """The texture holds the tile's exact pixels wherever it is on the strip, and so does the screen."""
     tile = quads(quad_type)
 
     def stripes(painter):
@@ -450,10 +475,12 @@ def test_shaded_tiles_stay_sharp_at_fractional_positions(gl, use_settings, quad_
         with GLContext.native_painting(painter):
             content.append(tile.shaders[0]._input._fbo.toImage())
 
-    gl_image(paint)
+    on_screen = gl_image(paint)
     assert tile.x == X + 0.5
     row = pixels(content[0].convertToFormat(QImage.Format.Format_ARGB32))[H // 2, :, 0]
     assert set(row[0::2]) == {255} and set(row[1::2]) == {0}
+    # And it is drawn at whole pixels, so the smooth sampling doesn't blend them
+    assert set(pixels(on_screen)[Y + H // 2, X + 2:X + W - 2, 0]) <= {0, 1, 254, 255}
 
 
 def test_develop_starts_as_blocks(gl, use_settings, quad_type):

@@ -130,7 +130,7 @@ class ShaderTransition(Transition):
 
     def _draw_gl(self, painter: QPainter, old: Tile, new: Tile, progress: float) -> bool:
         rect = tile_rect(new)
-        state = GLDrawing.PaintState.of(painter, rect)
+        state = GLDrawing.PaintState.of(painter, rect).snapped()
         if not state.visible():
             return True  # nothing to draw
         program = GLShaders.shader_program(*self.program_spec())

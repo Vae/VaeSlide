@@ -128,6 +128,7 @@ Keep ruff and pyright at zero findings; both are configured in `pyproject.toml`.
   - Files are checked for changes every second and rebuilt. A failed rebuild keeps the previous program; a program that never built returns None, and callers fall back.
   - `initializeGL` precompiles `Transitions.shader_programs() + TileShaders.shader_programs() + GlobalEffects.shader_programs() + TileFocus.shader_programs()`. All four lists follow the settings.
 - `draw_quad` applies the painter's full transform (perspective included), opacity and clip. A shader quad therefore behaves like normal QPainter drawing inside any transition.
+- `TileTarget` textures are sampled linearly (Qt's default for an FBO is nearest, which wrinkles anything moved or scaled). Draw a tile's texture with `PaintState.of(...).snapped()`, so an unscaled one lands on whole pixels and stays sharp while it scrolls.
 - `TileTarget` FBOs need a depth/stencil attachment. QPainter's GL engine fills paths with the stencil buffer; without it, every non-rectangle fills its bounding box.
 - Delete GL objects only while their context is current: hand them to `defer_delete()`. `paintGL` calls `collect_garbage()` first thing each frame.
 - `Tile3DPipes` paints incrementally into depth slabs. `test_incremental_render_matches_a_full_render` checks that this stays pixel-exact.

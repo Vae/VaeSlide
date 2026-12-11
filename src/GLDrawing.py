@@ -20,7 +20,7 @@ TileTarget binds itself on a stack and rebinds whatever was bound before.
 
 import contextlib
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Iterator, List, Optional, Tuple
 
 import numpy as np
@@ -44,6 +44,9 @@ GL_TEXTURE_2D = 0x0DE1
 GL_TEXTURE0 = 0x84C0
 GL_COLOR_BUFFER_BIT = 0x4000
 GL_NEAREST = 0x2600
+GL_LINEAR = 0x2601
+GL_TEXTURE_MAG_FILTER = 0x2800
+GL_TEXTURE_MIN_FILTER = 0x2801
 
 MAX_TARGET_SIZE = 4096  # px; offscreen targets are capped to this on each side
 SCALE_STEPS = 8         # tile textures are rendered at scales rounded up to 1/SCALE_STEPS
@@ -89,6 +92,19 @@ class PaintState:
         mapped = self.device_rect
         w, h = max(1e-6, self.rect.width()), max(1e-6, self.rect.height())
         return max(0.01, mapped.width() / w, mapped.height() / h)
+
+    def snapped(self) -> "PaintState":
+        """
+        This state moved to the nearest whole device pixel, if it isn't scaled
+        or turned. Tiles scroll at fractional positions, where a tile's texture
+        would be blurred by a different part of a pixel every frame.
+        """
+        kinds = QTransform.TransformationType
+        if self.transform.type() not in (kinds.TxNone, kinds.TxTranslate):
+            return self
+        corner = self.device_rect.topLeft()
+        move = QTransform.fromTranslate(round(corner.x()) - corner.x(), round(corner.y()) - corner.y())
+        return replace(self, transform=self.transform * move)
 
     def visible(self) -> bool:
         """False when the quad is empty, fully transparent, outside the target or clipped away."""
@@ -147,6 +163,12 @@ class TileTarget:
             # RGBA8 colour texture. QPainter's GL engine needs a stencil buffer to fill
             # anything but rectangles (paths, polygons, ellipses); without one it fills bounding boxes.
             self._fbo = QOpenGLFramebufferObject(size, QOpenGLFramebufferObject.Attachment.CombinedDepthStencil)
+            # Qt makes it nearest-neighbour. A shader that moves or scales the picture would then drop and
+            # repeat whole rows and columns of pixels, which show as wrinkles drifting over it
+            gl.glBindTexture(GL_TEXTURE_2D, self._fbo.texture())
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+            gl.glBindTexture(GL_TEXTURE_2D, 0)
         self._fbo.bind()
         _bound.append(self._fbo)
         try:

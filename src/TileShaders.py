@@ -324,7 +324,7 @@ def _draw_gl(painter: QPainter, tile: "Tile", shaders: list) -> bool:
     if not passes:
         return False
     rect = QRectF(tile.x, 0.0, tile.width, tile.height)
-    state = GLDrawing.PaintState.of(painter, rect)
+    state = GLDrawing.PaintState.of(painter, rect).snapped()
     if not state.visible():
         return True
 
