@@ -1,16 +1,18 @@
 """Transitions between a swapped tile's old and new asset."""
 
 import itertools
+import time
 import random
 import types
 
 import numpy as np
 import pytest
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtGui import QColor, QImage, QPainter, QTransform
 
 import src.HorizontalStrip as strip_module
 from src import Transitions
+from src.GLDrawing import PaintState
 from src.TransitionBlocks import BlocksTransition, blocks_config, plan_stack
 from src.TransitionChannelChange import (LOCK_START, LOSE_END, ChannelChangeTransition, channel_change_config,
                                          crt_frame, disturbance, roll)
@@ -670,3 +672,36 @@ def test_channel_change_runs_for_its_own_seconds(use_settings):
     assert ChannelChangeTransition().duration(1.0) == 2.5
     use_settings({"tile transition": {"seconds": 1.0, "channel change seconds": 0}})
     assert ChannelChangeTransition().duration(1.0) == 1.0
+
+
+@pytest.mark.parametrize("angle", [82.825, -82.865, 45.0, 0.0])
+def test_a_spinning_tile_s_clip_is_read_quickly_and_whole(qapp, angle):
+    """
+    Spin turns the painter with a perspective transform. Asking Qt for the clip
+    through it took seconds near these angles (a narrow tile in a band), then
+    gave an empty clip, so a tile with shaders wasn't drawn at all.
+    """
+    image = QImage(1920, 1080, QImage.Format.Format_ARGB32_Premultiplied)
+    rect = QRectF(733.37, 0, 256, 384)
+    painter = QPainter(image)
+    try:
+        painter.translate(0, 312)  # the layer's place on screen
+        painter.setClipRect(QRectF(0, 0, 1920, 384))  # its band
+        center = rect.center()
+        turn = QTransform()
+        turn.translate(center.x(), center.y())
+        turn.rotate(angle, Qt.Axis.YAxis)
+        turn.translate(-center.x(), -center.y())
+        painter.setClipRect(rect, Qt.ClipOperation.IntersectClip)
+        painter.setTransform(turn, combine=True)
+        before = painter.deviceTransform()
+        start = time.perf_counter()
+        state = PaintState.of(painter, rect)
+        seconds = time.perf_counter() - start
+        assert painter.deviceTransform() == before  # left as it was
+    finally:
+        painter.end()
+    assert seconds < 0.5  # it was 8 s
+    assert state.clip is not None
+    box = state.clip.boundingRect()
+    assert (box.top(), box.height()) == (312, 384) and 733 <= box.left() <= 734 and 255 <= box.width() <= 257

@@ -60,6 +60,21 @@ _bound: List[QOpenGLFramebufferObject] = []  # offscreen targets currently bound
 # ----------------------------------------------------------------------
 # Where a quad goes: the painter's state, captured before native painting
 # ----------------------------------------------------------------------
+def _device_clip(painter: QPainter) -> QPainterPath:
+    """
+    The painter's clip in device pixels. Read with the world transform set
+    aside: clipPath() maps the clip back through it, and through a perspective
+    transform (the spin transition) Qt can take seconds near some angles, then
+    return an empty path. With no world transform, there is nothing to map.
+    """
+    painter.save()
+    try:
+        painter.setWorldTransform(QTransform())
+        return painter.deviceTransform().map(painter.clipPath())
+    finally:
+        painter.restore()
+
+
 @dataclass(frozen=True)
 class PaintState:
     """
@@ -78,7 +93,7 @@ class PaintState:
         transform = painter.deviceTransform()
         device = painter.device()
         ratio = device.devicePixelRatio()
-        clip = transform.map(painter.clipPath()) if painter.hasClipping() else None
+        clip = _device_clip(painter) if painter.hasClipping() else None
         return cls(rect, transform, painter.opacity(), clip,
                    QSize(round(device.width() * ratio), round(device.height() * ratio)))
 
@@ -202,13 +217,14 @@ class TileTarget:
         with self.bound(gl, size):
             assert self._fbo is not None  # bound() created it
             size = self._fbo.size()  # after capping
-            device = QOpenGLPaintDevice(size)
-            painter = QPainter(device)
-            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            painter.scale(size.width() / rect.width(), size.height() / rect.height())
-            painter.translate(-rect.x(), -rect.y())
-            draw(painter)
-            painter.end()
+            with timed("render into texture", f"{size.width()}x{size.height()}"):
+                device = QOpenGLPaintDevice(size)
+                painter = QPainter(device)
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                painter.scale(size.width() / rect.width(), size.height() / rect.height())
+                painter.translate(-rect.x(), -rect.y())
+                draw(painter)
+                painter.end()
         self._content = content
 
     def capture(self, gl: QOpenGLFunctions, device: QRect, state: PaintState) -> None:
@@ -284,7 +300,8 @@ def _clip_coverage(gl: QOpenGLFunctions, state: PaintState) -> Tuple[int, QRectF
     def fill(painter: QPainter) -> None:
         painter.fillPath(clip, QColor("white"))
 
-    shared.clip_target.render(gl, fill, box, 1.0)
+    with timed("clip mask", f"{box.width():.0f}x{box.height():.0f}, {clip.elementCount()} points"):
+        shared.clip_target.render(gl, fill, box, 1.0)
     return shared.clip_target.texture_id, box
 
 

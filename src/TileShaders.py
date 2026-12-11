@@ -45,6 +45,7 @@ from PySide6.QtCore import QRectF
 from PySide6.QtGui import QPainter
 
 from src import GLContext, GLDrawing, GLShaders
+from src.Stopwatch import timed
 from src.Settings import SettingsSection, get_settings, section_config
 
 if TYPE_CHECKING:
@@ -352,11 +353,12 @@ def _draw_gl(painter: QPainter, tile: "Tile", shaders: list) -> bool:
                 GLShaders.set_uniform(p, "size", size.width(), size.height())
                 shader.set_uniforms(p, tile)
 
-            if index + 1 < len(passes):  # into the next shader's input
-                target = passes[index + 1][0]._input
-                with target.bound(gl, GLDrawing.texture_size(rect, scales[index + 1])):
-                    GLDrawing.draw_quad(gl, program, target.offscreen_state(rect), (source.texture_id,),
-                                        set_uniforms)
-            else:  # the last pass goes where the painter is drawing
-                GLDrawing.draw_quad(gl, program, state, (source.texture_id,), set_uniforms)
+            with timed("tile shader", shader.NAME):
+                if index + 1 < len(passes):  # into the next shader's input
+                    target = passes[index + 1][0]._input
+                    with target.bound(gl, GLDrawing.texture_size(rect, scales[index + 1])):
+                        GLDrawing.draw_quad(gl, program, target.offscreen_state(rect), (source.texture_id,),
+                                            set_uniforms)
+                else:  # the last pass goes where the painter is drawing
+                    GLDrawing.draw_quad(gl, program, state, (source.texture_id,), set_uniforms)
     return True
