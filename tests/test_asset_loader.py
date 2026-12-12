@@ -7,18 +7,21 @@ both. Every image is generated in tmp_path.
 import logging
 import threading
 import time
+from concurrent.futures import Future
 from types import SimpleNamespace
-from typing import Callable
+from typing import Callable, cast
 
 import pytest
 from PySide6.QtGui import QColor, QImage
+from PySide6.QtMultimedia import QVideoFrame
 
 import src.ImageCache as image_cache_module
+import src.TileVideo as video_module
 from src.AssetLoader import AssetLoader
 from src.ImageCache import PURGE_TIMEOUT, ImageCache
 from src.Tile import TileContext
 from src.TileImage import TileImage
-from src.TileVideo import TileVideo
+from src.TileVideo import FrameConverter, TileVideo
 from tests.helpers import meta
 
 
@@ -367,7 +370,122 @@ def test_image_tile_loads_its_detail_after_the_normal_copy_and_keeps_it_until_re
 def test_video_frames_are_larger_while_zoomed_in(qapp, detail, frame_height, expected):
     video = TileVideo.__new__(TileVideo)  # no player needed
     video.meta_tile, video._height = meta("v", 200, 100), 50
+    video.scaled_img, video._frames = QImage(), FrameConverter("v")
     video.set_detail_height(detail)
     image = QImage(2 * frame_height, frame_height, QImage.Format.Format_ARGB32)
     video.process_frame(SimpleNamespace(isValid=lambda: True, toImage=lambda: image))
+    assert video.is_ready()  # converted (at once in tests), then picked up
     assert (video.scaled_img.width(), video.scaled_img.height()) == (2 * expected, expected)
+
+
+# ----------------------------------------------------------------------
+# Video frames become images on a worker thread (FrameConverter)
+# ----------------------------------------------------------------------
+class HeldFrameWorkers:
+    """Stands in for the video frame workers: jobs wait until run()."""
+
+    def __init__(self):
+        self.jobs = []
+
+    def submit(self, fn, *args):
+        future = Future()
+        self.jobs.append((future, fn, args))
+        return future
+
+    def run(self):
+        future, fn, args = self.jobs.pop(0)
+        if future.set_running_or_notify_cancel():
+            future.set_result(fn(*args))
+
+
+def fake_frame(width, height=50, color="red"):
+    image = QImage(width, height, QImage.Format.Format_ARGB32)
+    image.fill(QColor(color))
+    return cast(QVideoFrame, SimpleNamespace(isValid=lambda: True, toImage=lambda: image))
+
+
+@pytest.fixture
+def held_frames(monkeypatch):
+    workers = HeldFrameWorkers()
+    monkeypatch.setattr(video_module, "_frame_workers", workers)
+    return workers
+
+
+def test_one_frame_converts_at_a_time_and_the_newest_waiting_one_goes_next(qapp, held_frames):
+    frames = FrameConverter("v")
+    frames.offer(fake_frame(10), 10, 50, None)
+    assert len(held_frames.jobs) == 1 and frames.take() is None  # still converting
+    frames.offer(fake_frame(20), 20, 50, None)
+    frames.offer(fake_frame(30), 30, 50, None)  # replaces the 20 px one, which is never converted
+    assert len(held_frames.jobs) == 1
+    held_frames.run()
+    assert frames.take().width() == 10 and len(held_frames.jobs) == 1  # done: the newest starts
+    held_frames.run()
+    assert frames.take().width() == 30 and held_frames.jobs == [] and frames.take() is None
+
+
+def test_frames_are_fitted_to_the_tile_as_it_was_when_offered(qapp, held_frames):
+    frames = FrameConverter("v")
+    frames.offer(fake_frame(400, 200), 200, 100, None)
+    held_frames.run()
+    image = frames.take()
+    assert (image.width(), image.height()) == (200, 100)
+
+
+def test_a_video_shows_a_frame_only_once_it_has_been_converted(qapp, held_frames):
+    video = TileVideo.__new__(TileVideo)  # no player needed
+    video.meta_tile, video._height, video._detail_height = meta("v", 200, 100), 50, None
+    video.scaled_img, video._frames = QImage(), FrameConverter("v")
+    video.process_frame(fake_frame(100))
+    assert not video.is_ready()  # on the worker: the GUI thread doesn't wait for it
+    held_frames.run()
+    assert video.is_ready() and video.scaled_img.width() == 100
+    video.process_frame(fake_frame(100, color="blue"))
+    held_frames.run()
+    video.tick(0.0, True)  # a shown video picks frames up as it ticks
+    assert video.scaled_img.pixelColor(0, 0) == QColor("blue")
+
+
+def test_a_closed_converter_drops_its_frames(qapp, held_frames):
+    frames = FrameConverter("v")
+    frames.offer(fake_frame(10), 10, 50, None)
+    future = held_frames.jobs[0][0]
+    frames.offer(fake_frame(20), 20, 50, None)
+    frames.close()
+    assert future.cancelled() and frames.take() is None
+    frames.offer(fake_frame(30), 30, 50, None)
+    assert len(held_frames.jobs) == 1  # only the cancelled one: nothing new starts
+
+
+def test_a_frame_that_fails_to_convert_is_skipped(qapp, held_frames):
+    frames = FrameConverter("v")
+    broken = cast(QVideoFrame, SimpleNamespace(isValid=lambda: True, toImage=lambda: QImage()))  # a null image
+    frames.offer(broken, 10, 50, None)
+    held_frames.run()
+    assert frames.take() is None
+    frames.offer(fake_frame(10), 10, 50, None)
+    held_frames.run()
+    assert frames.take() is not None
+
+
+def test_frames_convert_off_the_gui_thread(qapp, monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    workers = ThreadPoolExecutor(max_workers=1)
+    monkeypatch.setattr(video_module, "_frame_workers", workers)
+    threads = []
+    image = QImage(10, 50, QImage.Format.Format_ARGB32)
+
+    def to_image():
+        threads.append(threading.current_thread())
+        return image
+
+    frames = FrameConverter("v")
+    frames.offer(cast(QVideoFrame, SimpleNamespace(isValid=lambda: True, toImage=to_image)), 10, 50, None)
+    deadline = time.monotonic() + 10
+    result = None
+    while result is None and time.monotonic() < deadline:
+        result = frames.take()
+        time.sleep(0.001)
+    workers.shutdown()
+    assert result is not None and threads[0] is not threading.main_thread()

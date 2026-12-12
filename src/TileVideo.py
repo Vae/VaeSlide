@@ -1,18 +1,19 @@
 import logging
 import os
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Tuple
 
 from PySide6 import QtCore
 from PySide6.QtCore import QEventLoop, QTimer, QUrl
-from PySide6.QtMultimedia import QMediaMetaData, QMediaPlayer, QVideoSink
+from PySide6.QtMultimedia import QMediaMetaData, QMediaPlayer, QVideoFrame, QVideoSink
 
 from PySide6.QtGui import QPainter, QImage
 
 from src.AssetScanner import AssetScanner, describe_depth, list_media_files
 from src.MediaCache import MediaCache
 from src.Settings import get_settings, section_config
-from src.Stopwatch import timed
+from src.Stopwatch import background, timed
 from src.Tile import Tile, TileContext, MetaTile
 
 # .gif is played through QMediaPlayer like the others
@@ -22,6 +23,9 @@ SETTINGS_SECTION = "tile video"  # this module's section in settings.json
 PROBE_TIMEOUT_MS = 5000
 
 logger = logging.getLogger(__name__)
+
+# Converts decoded frames to images, off the GUI thread (FrameConverter). Two, for several videos at once
+_frame_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="video frames")
 
 
 @dataclass(frozen=True)
@@ -127,6 +131,90 @@ class TileVideoScanner(AssetScanner):
         return meta_tiles
 
 
+def fit_frame(img: QImage, width: int, height: int, detail_height: Optional[int]) -> QImage:
+    """
+    A frame scaled for a width x height tile: to its size, or up to twice
+    detail_height while zoomed in (set_detail_height), and never scaled up.
+    """
+    target_size = QtCore.QSize(width, height)
+    keep = img.size() == target_size
+    if detail_height is not None:
+        # Up to twice the height it's shown at: drawing smooths that, but a 4K frame in a
+        # small tile would cost a large upload for nothing
+        detail = 2 * detail_height
+        target_size = QtCore.QSize(round(detail * width / max(1, height)), detail)
+        keep = img.height() <= detail
+    if keep:
+        return img  # avoid the expensive scaling
+    # FastTransformation: scaled every frame, so cheap matters more than smooth
+    return img.scaled(target_size, QtCore.Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                      QtCore.Qt.TransformationMode.FastTransformation)
+
+
+FrameJob = Tuple[QVideoFrame, int, int, Optional[int]]  # (frame, width, height, detail height)
+
+
+def _convert(name: str, job: FrameJob) -> Optional[QImage]:
+    """On a worker: the frame as an image fitted to the tile, or None if it gave none."""
+    frame, width, height, detail_height = job
+    with background("convert video frame", name):
+        img = frame.toImage()
+        return None if img.isNull() else fit_frame(img, width, height, detail_height)
+
+
+class FrameConverter:
+    """
+    Turns one video's decoded frames into images on a worker thread. Turning a
+    frame into an image (QVideoFrame.toImage) and scaling it takes a few ms, up
+    to 40 for a large frame: on the GUI thread, that held up painting.
+
+    offer() and take() run on the GUI thread, which keeps all of this object's
+    state; the worker only gets a job and returns an image. One frame is
+    converted at a time: the newest frame offered meanwhile waits, and a newer
+    one replaces it, so a busy worker skips frames instead of falling behind.
+    """
+
+    def __init__(self, name: str):
+        self._name = name
+        self._latest: Optional[FrameJob] = None  # the newest frame not handed over yet
+        self._job: Optional[Future] = None
+        self._closed = False
+
+    def offer(self, frame: QVideoFrame, width: int, height: int, detail_height: Optional[int]) -> None:
+        """A new frame, for a tile of this size (and zoom), as it is now."""
+        if self._closed:
+            return
+        self._latest = (frame, width, height, detail_height)
+        self._start_if_idle()
+
+    def take(self) -> Optional[QImage]:
+        """The image of the last frame converted, once it's done (then the next one starts); else None."""
+        job = self._job
+        if job is None or not job.done():
+            return None
+        self._job = None
+        image = None
+        try:
+            image = job.result()
+        except Exception:  # a broken frame: skipped, like a null one
+            logger.debug("Converting a frame of %s failed", self._name, exc_info=True)
+        self._start_if_idle()
+        return image
+
+    def close(self) -> None:
+        """Stop: a frame on the worker finishes unused, and none start."""
+        self._closed = True
+        self._latest = None
+        if self._job is not None:
+            self._job.cancel()
+            self._job = None
+
+    def _start_if_idle(self) -> None:
+        if self._job is None and self._latest is not None and not self._closed:
+            latest, self._latest = self._latest, None
+            self._job = _frame_workers.submit(_convert, self._name, latest)
+
+
 class TileVideo(Tile):
     """Plays a looping video with its own QMediaPlayer and draws the latest frame."""
 
@@ -148,6 +236,8 @@ class TileVideo(Tile):
         self.scaled_img = QImage()
         # While zoomed in (set_detail_height), frames are kept larger and scaled smoothly when drawn
         self._detail_height: Optional[int] = None
+        # Frames become images on a worker thread; tick() and is_ready() pick them up
+        self._frames = FrameConverter(video_filename)
         with timed("create video player"):
             self.player = QMediaPlayer()
 
@@ -176,36 +266,20 @@ class TileVideo(Tile):
         self.player.play()
 
     def process_frame(self, frame):
-        """Converts incoming QVideoFrame into a paintable QImage."""
-        with timed("video frames", self.meta_tile.resource_filename):  # arrives between paints
-            self._process_frame(frame)
+        """A decoded frame arrived (between paints): hand it to the worker thread to become an image."""
+        with timed("video frames", self.meta_tile.resource_filename):
+            if frame.isValid():
+                self._frames.offer(frame, self.width, self._height, self._detail_height)
 
-    def _process_frame(self, frame) -> None:
-        if frame.isValid():
-            with timed("convert"):
-                img = frame.toImage()
-            if img.isNull():
-                return
+    def _collect_frame(self) -> None:
+        """Show the newest converted frame, if one is done."""
+        image = self._frames.take()
+        if image is not None and self.scaled_img is not None:  # None: removed
+            self.scaled_img = image
 
-            target_size = QtCore.QSize(self.width, self._height)
-            keep = img.size() == target_size
-            if self._detail_height is not None:
-                # Up to twice the height it's shown at: drawing smooths that, but a 4K frame in a
-                # small tile would cost a large upload for nothing
-                height = 2 * self._detail_height
-                target_size = QtCore.QSize(round(height * self.width / self._height), height)
-                keep = img.height() <= height
-            if keep:
-                # Avoid the expensive scaling operation
-                self.scaled_img = img
-            else:
-                # Use FastTransformation to reduce CPU load during scaling
-                with timed("scale"):
-                    self.scaled_img = img.scaled(
-                        target_size,
-                        QtCore.Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                        QtCore.Qt.TransformationMode.FastTransformation
-                    )
+    def tick(self, now: float, visible: bool) -> None:
+        super().tick(now, visible)
+        self._collect_frame()
 
     def _on_position_changed(self, position: int) -> None:
         # Playback loops forever (setLoops(-1)), so a full playthrough shows up
@@ -281,6 +355,8 @@ class TileVideo(Tile):
         return 0.0
 
     def is_ready(self) -> bool:
+        # A replacement waiting to swap in isn't ticked, but its strip asks this every frame
+        self._collect_frame()
         return self.scaled_img is not None and not self.scaled_img.isNull()
 
     def content_key(self) -> object:
@@ -316,4 +392,5 @@ class TileVideo(Tile):
             self._counted = False
             TileVideo.active_count -= 1
         self.player.stop()
+        self._frames.close()
         self.scaled_img = None
