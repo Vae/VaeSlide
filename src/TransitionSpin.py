@@ -18,6 +18,7 @@ class SpinTransition(Transition):
     it turns edge-on.
     """
     NAME = "spin"
+    FULLSCREEN_IN_SINGLE = True
     MAX_SHADE = 0.6  # darkness when edge-on
 
     def __init__(self, rng: Optional[random.Random] = None):

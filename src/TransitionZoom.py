@@ -24,6 +24,7 @@ class ZoomTransition(Transition):
     tile pulls back from a close-up into place, fading in on top.
     """
     NAME = "zoom"
+    FULLSCREEN_IN_SINGLE = True
     OLD_ZOOM = 0.6   # the old tile grows to 1 + OLD_ZOOM times its size
     NEW_ZOOM = 0.4   # the new tile starts at 1 + NEW_ZOOM times its size
 

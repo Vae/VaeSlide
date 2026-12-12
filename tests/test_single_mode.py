@@ -14,6 +14,7 @@ from src.AssetLibrary import AssetPools
 from src.ScrollWidget import EndlessScrollWidget
 from src.SingleScene import SingleConfig, SingleScene, StageView, fitted_height, single_config
 from src.Tile import TileContext
+from src.Transitions import Transition
 from src.TransitionTypes import TRANSITIONS
 from helpers import meta, mismatch, render_gl, render_raster
 
@@ -368,6 +369,35 @@ def test_transitions_start_and_end_on_the_plain_pictures(qapp, use_settings, fak
     plain = render_raster(scene.draw, (W, H))
     check_bars(plain)
     assert mismatch(last, plain) < 0.01
+
+
+FULLSCREEN = [k for k, cls in TRANSITIONS.items() if cls.FULLSCREEN_IN_SINGLE]
+CROPPED = [k for k, cls in TRANSITIONS.items() if not cls.FULLSCREEN_IN_SINGLE]
+
+
+@pytest.mark.parametrize("kind", CROPPED)
+def test_transitions_cover_only_the_new_picture(qapp, use_settings, fake, clock, kind):
+    """Outside the new picture's rectangle, the old picture fades to black, whatever the effect."""
+    scene = in_transition(use_settings, fake, clock, kind)
+    scene.tile.transition.progress = 0.5
+    image = render_raster(scene.draw, (W, H))
+    for x in (50, W // 2 - 60, W // 2 + 60, W - 50):
+        colour = image.pixelColor(x, H // 2)
+        assert (colour.red(), colour.green()) == (0, 0) and 110 <= colour.blue() <= 145, (x, colour.name())
+
+
+@pytest.mark.parametrize("kind, size", [("fade", (100, 400)), ("spin", (W, H))])
+def test_the_transition_is_planned_and_drawn_at_its_size(qapp, use_settings, fake, clock, monkeypatch, kind, size):
+    """Tall's rectangle for most transitions, the screen for the full-screen ones."""
+    assert TRANSITIONS[kind].FULLSCREEN_IN_SINGLE == (size == (W, H))
+    prepared, drawn = [], []
+    monkeypatch.setattr(Transition, "prepare", lambda self, w, h: prepared.append((w, h)))
+    effect = TRANSITIONS[kind]
+    monkeypatch.setattr(effect, "draw", lambda self, painter, old, new, progress: drawn.append(
+        {(old.width, old.height), (new.width, new.height)}))
+    scene = in_transition(use_settings, fake, clock, kind)
+    render_raster(scene.draw, (W, H))
+    assert prepared == [size] and drawn == [{size}]
 
 
 @pytest.mark.parametrize("kind", list(TRANSITIONS))

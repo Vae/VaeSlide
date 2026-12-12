@@ -23,7 +23,7 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
 
 ### Single mode
 - With `"mode": "single"` (or `--mode single`), one tile at a time is shown as large as fits on the screen, on black, instead of the scrolling layers of the default `"mode": "layers"`
-- It changes to another asset of any shape every so often, through the same transitions, shaders and global effects. Videos play through once first, and mazes and pipes finish
+- It changes to another asset of any shape every so often, through the same transitions, shaders and global effects. Most transitions cover the new picture, and whatever of the old one is outside it fades to black; spin, zoom and channel change cover the whole screen. Videos play through once first, and mazes and pipes finish
 
 ### Tiles
 - **Images** from any number of folders (optionally including their subfolders), loaded and scaled on background threads so scrolling never stalls

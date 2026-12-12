@@ -5,9 +5,12 @@ pipes tile finishes first, see Tile.can_leave) it changes to another asset
 through a transition.
 
 SingleScene takes the place of the layers: ScrollWidgetMixin ticks it and
-paints it. Any asset can follow any other, whatever their shapes, so the
-transitions work on StageViews: each tile on a black canvas of the screen's
-size.
+paints it. Any asset can follow any other, whatever their shapes: each
+picture is drawn on a black canvas of the screen's size (a StageView). A
+transition with FULLSCREEN_IN_SINGLE works on the two canvases, over the whole
+screen. Any other covers the new picture's rectangle: it sees two CropViews of
+that size, the canvases seen through the rectangle, and whatever of the old
+picture lies outside fades to black meanwhile.
 """
 
 import logging
@@ -17,8 +20,8 @@ import time
 from dataclasses import dataclass
 from typing import List, Optional, Tuple, cast
 
-from PySide6.QtCore import QPoint, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtCore import QPoint, QRect, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QRegion
 
 from src import TileShaders, Transitions
 from src.AssetPicker import AssetPicker
@@ -101,6 +104,31 @@ class StageView:
         painter.fillRect(canvas, BACKGROUND)
         painter.translate(self.corner)
         self._tile.paint(painter)
+        painter.restore()
+
+
+class CropView:
+    """
+    A StageView seen through `rect`, a part of the screen: to a transition, a
+    tile of rect's size at the origin. Everything else is the tile's.
+    """
+
+    def __init__(self, stage: StageView, rect: QRect):
+        self._stage = stage
+        self._rect = rect
+        self.x = 0.0
+        self.width = rect.width()
+        self.height = rect.height()
+        self.right = float(rect.width())
+
+    def __getattr__(self, name: str):
+        return getattr(self._stage, name)
+
+    def paint(self, painter: QPainter) -> None:
+        painter.save()
+        painter.setClipRect(QRectF(0, 0, self.width, self.height), Qt.ClipOperation.IntersectClip)
+        painter.translate(-self._rect.topLeft())
+        self._stage.paint(painter)
         painter.restore()
 
 
@@ -272,8 +300,8 @@ class SingleScene:
             return False
         TileShaders.assign(tile)
         self._request_detail(tile)
-        if self.tile is not None:  # a transition from it: drawn on StageViews of the whole screen
-            Transitions.plan(tile, self._width, self._height)
+        if self.tile is not None:  # a transition from it, in the new picture's rectangle or the whole screen
+            Transitions.plan(tile, tile.width, tile.height, screen=(self._width, self._height))
         self.pending = tile
         self._rolling_back = False
         self._requested_at = now
@@ -336,7 +364,7 @@ class SingleScene:
             return
         old_view = StageView(active.old, self._width, self._height)
         with timed(f"{active.effect.NAME} transition", tile.describe):
-            active.effect.draw(painter, cast(Tile, old_view), cast(Tile, view), active.progress)
+            self._draw_transition(painter, active, old_view, view)
         # The old tile's overlays fade out, then the new one's fade in
         for each, opacity in ((old_view, 1.0 - 2.0 * active.progress), (view, 2.0 * active.progress - 1.0)):
             if opacity > 0.0:
@@ -344,6 +372,36 @@ class SingleScene:
                 painter.setOpacity(painter.opacity() * opacity)
                 TileShaders.draw_overlays(painter, cast(Tile, each), each.tile_rect)
                 painter.restore()
+
+    def _draw_transition(self, painter: QPainter, active: Transitions.ActiveTransition,
+                         old_view: StageView, view: StageView) -> None:
+        """
+        A FULLSCREEN_IN_SINGLE effect runs on the whole screen. Any other runs
+        in the new picture's rectangle, and outside it the old picture fades to
+        black over the same time, so its sides are gone by the end. Until the
+        effect is ready, the old picture stays as it is.
+        """
+        if not active.effect.ready():
+            old_view.paint(painter)
+            return
+        if active.effect.FULLSCREEN_IN_SINGLE:
+            active.effect.draw(painter, cast(Tile, old_view), cast(Tile, view), active.progress)
+            return
+        rect = view.tile_rect.toRect()
+        screen = QRect(0, 0, self._width, self._height)
+        painter.fillRect(screen, BACKGROUND)
+        fade = 1.0 - Transitions.ease_in_out(active.progress)
+        if fade > 0.0:
+            painter.save()
+            painter.setClipRegion(QRegion(screen).subtracted(QRegion(rect)), Qt.ClipOperation.IntersectClip)
+            painter.setOpacity(painter.opacity() * fade)
+            old_view.paint(painter)
+            painter.restore()
+        painter.save()
+        painter.translate(rect.topLeft())
+        active.effect.draw(painter, cast(Tile, CropView(old_view, rect)), cast(Tile, CropView(view, rect)),
+                           active.progress)
+        painter.restore()
 
     def describe(self) -> str:
         """What's on screen, for the slow frame log."""

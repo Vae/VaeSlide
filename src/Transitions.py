@@ -64,6 +64,8 @@ class Transition:
     may keep random per-swap state (e.g. a rotation) in __init__.
     """
     NAME: ClassVar[str] = ""
+    # In single mode: True covers the whole screen, False only the new picture (see SingleScene)
+    FULLSCREEN_IN_SINGLE: ClassVar[bool] = False
 
     def draw(self, painter: QPainter, old: Tile, new: Tile, progress: float) -> None:
         """
@@ -226,14 +228,17 @@ def shader_programs() -> List[GLShaders.ProgramSpec]:
     return [cls.program_spec() for cls in kinds if issubclass(cls, ShaderTransition)]
 
 
-def plan(new: Tile, width: float, height: float) -> None:
+def plan(new: Tile, width: float, height: float, screen: Optional[Tuple[int, int]] = None) -> None:
     """
     Choose the transition for a replacement tile as soon as it's requested, and
     let it prepare for a width x height rectangle (the one it will draw in)
-    while the tile loads. begin() then runs it.
+    while the tile loads. begin() then runs it. In single mode `screen` is the
+    screen's size, which a FULLSCREEN_IN_SINGLE transition draws in instead.
     """
     effect = new_transition()
     if effect is not None:
+        if screen is not None and effect.FULLSCREEN_IN_SINGLE:
+            width, height = screen
         effect.prepare(max(1, int(width)), max(1, int(height)))
     new.planned_transition = effect
 

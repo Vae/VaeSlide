@@ -143,6 +143,7 @@ def crt_frame(picture: np.ndarray, noise: np.ndarray, progress: float, lines: in
 class ChannelChangeTransition(ShaderTransition):
     """See the module docstring."""
     NAME = "channel change"
+    FULLSCREEN_IN_SINGLE = True
     SHADER = "transition/channel_change.glsl"
     MAX_FIELD_SIZE = 640  # the fallback's resolution limit
 
