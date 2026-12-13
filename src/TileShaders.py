@@ -39,7 +39,7 @@ import logging
 import math
 import random
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional, Type
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Optional, Type
 
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QPainter
@@ -74,6 +74,7 @@ class TileShader:
     NAME: ClassVar[str] = ""
     SHADER: ClassVar[str] = ""
     INPUTS: ClassVar[str] = "tile/inputs.glsl"
+    SKIP_TILE_TYPES: ClassVar[FrozenSet[str]] = frozenset()  # Tile.TYPEs this shader is never given to
 
     @classmethod
     def program_spec(cls) -> GLShaders.ProgramSpec:
@@ -223,13 +224,15 @@ def shaders_config() -> TileShadersConfig:
 # Per-tile lifecycle, called by HorizontalStrip, Transitions and Tile.paint
 # ----------------------------------------------------------------------
 def assign(tile: "Tile", rng: Optional[random.Random] = None) -> None:
-    """Give a new tile its shaders: each enabled one, with its chance."""
+    """Give a new tile its shaders: each enabled one that doesn't skip its type, with its chance."""
     cfg = shaders_config()
     if not cfg.enabled:
         return
     rng = rng or random.Random()
     for name, cls in tile_shader_types().items():
         shader_cfg = cfg.shaders[name]
+        if tile.TYPE in cls.SKIP_TILE_TYPES:
+            continue
         if shader_cfg.enabled and rng.random() < shader_cfg.chance:
             tile.shaders.append(cls(shader_cfg, rng))
 

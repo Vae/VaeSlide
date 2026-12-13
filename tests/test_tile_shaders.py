@@ -168,6 +168,13 @@ def test_chance_is_respected(use_settings, quad_type):
     assert hits / 2000 == pytest.approx(0.25, abs=0.03)
 
 
+def test_hue_rotate_skips_video_tiles(use_settings, tile_type):
+    all_on(use_settings)
+    video = tile_type("video")(meta("v", W, H), float(X), H, None)
+    TileShaders.assign(video, random.Random(0))
+    assert [s.NAME for s in video.shaders] == [name for name in TILE_SHADERS if name != "hue rotate"]
+
+
 def test_strip_assigns_and_ticks_shaders(use_settings, quad_type, monkeypatch):
     all_on(use_settings, shockwave={"seconds": 2.0})
     import src.HorizontalStrip as strip_module
