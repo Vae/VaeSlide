@@ -165,9 +165,11 @@ class ScrollWidgetMixin(_MixinBase):
         """Give every layer (or single mode) the assets of its pools and types (see AssetLibrary.load_asset_pools)."""
         if self._single is not None:
             config = self._single.config
-            self._single.set_meta_tiles(self._assets_for("Single mode", assets, config.pools, config.types))
+            self._single.set_meta_tiles(self._assets_for("Single mode", assets, config.pools, config.types),
+                                        assets.content_for(config.pools))
         for index, layer in enumerate(self._layers):
-            layer.set_meta_tiles(self._assets_for(f"Layer {index}", assets, layer.config.pools, layer.config.types))
+            layer.set_meta_tiles(self._assets_for(f"Layer {index}", assets, layer.config.pools, layer.config.types),
+                                 assets.content_for(layer.config.pools))
         self._layout_layers()
 
     @staticmethod

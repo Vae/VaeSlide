@@ -1,7 +1,7 @@
 import logging
 import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import List, Optional
 
 from PySide6.QtCore import QRectF
@@ -94,9 +94,11 @@ class HorizontalStrip:
         config: gap and swap settings; defaults to strip_config() from settings.json.
         """
         config = config or strip_config()
-        self._ctx = ctx
         self._gap_px = config.gap_px
         self.picker = AssetPicker()
+        # Its pools' assets before the "types" filter, for tiles that show assets inside themselves
+        self.content_pool = AssetPicker()
+        self._ctx = replace(ctx, pool=self.content_pool)
         self.swapper = TileSwapper(self.picker, self._create_tile, config.swap_seconds,
                                    config.swap_edge_margin, config.swap_aspect_tolerance, config.history)
         self._make_room_frames = config.make_room_seconds * REFERENCE_FPS
@@ -124,9 +126,13 @@ class HorizontalStrip:
     # ------------------------------------------------------------------
     # Setup
     # ------------------------------------------------------------------
-    def set_meta_tiles(self, meta_tiles: List[MetaTile]) -> None:
-        """Use a new asset pool, discarding every current tile."""
+    def set_meta_tiles(self, meta_tiles: List[MetaTile], content: Optional[List[MetaTile]] = None) -> None:
+        """
+        Use a new asset pool, discarding every current tile. `content` is the
+        pool before the layer's "types" filter (TileContext.pool); None = the same.
+        """
         self.picker.set_assets(meta_tiles)
+        self.content_pool.set_assets(meta_tiles if content is None else content)
         self.removed()
         self.cull_and_fill()
 
@@ -278,6 +284,7 @@ class HorizontalStrip:
         for tile in self._tiles:
             tile_now = self._tile_time(tile, now, real)
             visible = tile.right > 0 and tile.x < self._width
+            tile.fully_visible = (tile.x >= 0 and tile.right <= self._width) or (tile.x <= 0 and tile.right >= self._width)
             with timed("animate tile", tile.describe):
                 tile.tick(tile_now, visible)
             if history is not None and visible and not tile.recorded and tile.is_ready():

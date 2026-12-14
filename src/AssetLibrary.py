@@ -39,6 +39,19 @@ class AssetPools:
     pools: Dict[str, List[MetaTile]] = field(default_factory=dict)  # pool name -> its assets
     procedural: List[MetaTile] = field(default_factory=list)  # in `all` and in every pool
 
+    def content_for(self, pools: Optional[Sequence[str]]) -> List[MetaTile]:
+        """
+        The assets a layer's tiles may show inside themselves (TileContext.pool,
+        e.g. a 3D maze's start image): its pools' assets, whatever its "types".
+        When those pools hold only procedural tiles (e.g. a pool no source has),
+        every asset, so there are files to show.
+        """
+        assets = self.for_layer(pools)
+        procedural = {id(mt) for mt in self.procedural}
+        if all(id(mt) in procedural for mt in assets):
+            return self.all
+        return assets
+
     def for_layer(self, pools: Optional[Sequence[str]],
                   types: Optional[Collection[str]] = None) -> List[MetaTile]:
         """

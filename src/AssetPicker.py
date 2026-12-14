@@ -100,6 +100,18 @@ class AssetPicker:
         if meta_tile in self._weights:
             self._weights[meta_tile] = 0.0
 
+    def peek(self, types: Iterable[str], rng: Optional[random.Random] = None) -> Optional[MetaTile]:
+        """
+        A weighted random asset of one of `types`, for a tile to show inside
+        itself (a 3D maze's start image). Unlike pick(), it changes no weights.
+        None if the pool has none with a weight above 0.
+        """
+        wanted = set(types)
+        candidates = [mt for mt in self._assets if mt.type in wanted and self.weight(mt) > 0]
+        if not candidates:
+            return None
+        return (rng or random).choices(candidates, weights=[self.weight(mt) for mt in candidates])[0]
+
     def alternatives(self, meta_tile: MetaTile, tolerance: float = 0.0) -> List[MetaTile]:
         """
         Other assets (a different file) for an in-place swap: those whose

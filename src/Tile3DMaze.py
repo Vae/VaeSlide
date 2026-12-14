@@ -4,10 +4,12 @@ Tile3DMaze: a first-person walk through a 3D maze, in the spirit of the old
 resolution, with low-resolution procedural textures: red brick walls, a
 wooden floor and ceiling blocks.
 
-Each maze starts facing a framed picture on the dead-end wall of its start
-cell: an image already in the image cache (ImageCache), so nothing new is read
-from disk. After "start seconds" the camera turns round and the solver walks
-the maze, past more cached pictures hung on the walls along its way. The goal
+Each maze starts in a dead end, looking down the corridor through a slightly
+translucent image that stands in front of the solver: an image from the
+tile's own asset pool (TileContext.pool). After "start seconds" it folds down
+flat, away from the viewer, and the solver sets off, past framed pictures on
+the walls along its way. Those are images already in the image cache
+(ImageCache), so nothing new is read from disk for them. The goal
 is a large room laid out as a nightclub dance floor: a black ceiling with
 colourful lights, and a dark floor glowing where they shine. Once the solver
 has been in the room for "dance seconds" the tile may be swapped; if it's
@@ -46,10 +48,12 @@ MAX_STEP_SECONDS = 0.25  # longest time one tick advances the walk (e.g. after a
 _render_workers = ThreadPoolExecutor(max_workers=1, thread_name_prefix="3d maze")
 
 # Fixed slots in the texture atlas; pictures follow
-BRICK, WOOD, CEILING, DANCE_WALL, START_PICTURE = 0, 1, 2, 3, 4
-FIRST_PICTURE = 5
+BRICK, WOOD, CEILING, DANCE_WALL = 0, 1, 2, 3
+FIRST_PICTURE = 4
 
-START_BACK = 0.3  # the camera starts this far behind its cell's centre, to see the whole start picture
+START_BACK = 0.3  # the camera starts this far behind its cell's centre, towards the dead end's back wall
+SIGN_DISTANCE = 0.75  # the start image stands this far in front of the camera
+SIGN_BOX = (0.9, 0.8)  # the largest the start image may be (width, height), in cells; it keeps its shape
 DANCE_TILE = 0.5  # the dance floor's light-up tiles, in cells
 ROOM_MAP_RES = 16  # texels per cell of the dance room's floor and ceiling light maps
 EYE_HEIGHT = 0.5  # as a fraction of the wall height
@@ -77,6 +81,8 @@ class Maze3DConfig:
     turn_speed: float  # degrees per second
     solver: str
     start_seconds: float
+    fold_seconds: float
+    start_opacity: float
     pictures: int
     dance_seconds: float
     restart_seconds: float
@@ -148,6 +154,8 @@ def maze3d_config() -> Maze3DConfig:
         turn_speed=_positive(section, defaults, "turn speed"),
         solver=solver,
         start_seconds=max(0.0, section.get_number("start seconds")),
+        fold_seconds=max(0.0, section.get_number("fold seconds")),
+        start_opacity=min(1.0, max(0.0, section.get_number("start image opacity"))),
         pictures=max(0, section.get_number("pictures", int)),
         dance_seconds=max(0.0, section.get_number("dance seconds")),
         restart_seconds=max(0.0, section.get_number("restart seconds")),
@@ -235,11 +243,8 @@ def dance_wall_texture(size: int, rng: np.random.Generator) -> np.ndarray:
     return np.clip(tex, 0, 255).astype(np.uint8)
 
 
-def picture_box(size: int, start: bool) -> Tuple[int, int, int, int]:
+def picture_box(size: int) -> Tuple[int, int, int, int]:
     """(left, top, width, height) of the picture on a wall texture, inside its frame."""
-    if start:  # the start picture fills most of its wall
-        w = h = round(size * 0.8)
-        return (size - w) // 2, (size - h) // 2, w, h
     w, h = round(size * 0.62), round(size * 0.48)
     return (size - w) // 2, round(size * 0.45 - h / 2), w, h
 
@@ -514,8 +519,61 @@ class Camera:
     eye: float = EYE_HEIGHT
 
 
+@dataclass(frozen=True)
+class Sign:
+    """
+    The start image: a panel standing on the line of its bottom edge, which
+    folds down about that edge (its top falling away along `facing`).
+    """
+    image: np.ndarray  # h x w x 3 uint8, never changed once made
+    x: float  # the middle of its bottom edge, in cells
+    y: float
+    bottom: float  # height of the bottom edge, as a fraction of the wall height
+    facing: float  # radians: the way it faces, and falls
+    width: float  # in cells
+    height: float  # as a fraction of the wall height
+    fold: float = 0.0  # radians: 0 = upright, pi/2 = lying flat
+    opacity: float = 1.0
+
+
+def draw_sign(image: np.ndarray, sign: Sign, camera: Camera, ray_x: np.ndarray, ray_y: np.ndarray,
+              focal: float, wall_dist: np.ndarray) -> None:
+    """
+    Blend `sign` into `image` (float, height x width x 3) in place, where it's
+    nearer than the walls. Each pixel's ray meets the sign's plane, and the
+    point it meets gives the texel.
+    """
+    if sign.opacity <= 0.0:
+        return
+    height = image.shape[0]
+    fx, fy = math.cos(sign.facing), math.sin(sign.facing)
+    right = np.array([-fy, fx, 0.0])  # y down: the right of the way it faces
+    up = np.array([math.sin(sign.fold) * fx, math.sin(sign.fold) * fy, math.cos(sign.fold)])
+    normal = np.cross(right, up)
+    origin = np.array([camera.x, camera.y, camera.eye])
+    base = np.array([sign.x, sign.y, sign.bottom])
+    # Rays: (ray_x, ray_y) per column, rising (horizon - y) / focal per unit forward
+    ray_z = (height / 2.0 - (np.arange(height) + 0.5)) / focal
+    denom = normal[0] * ray_x[None, :] + normal[1] * ray_y[None, :] + normal[2] * ray_z[:, None]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = float(normal @ (base - origin)) / denom  # forward distance to the plane
+    rel_x = origin[0] - base[0] + t * ray_x[None, :]
+    rel_y = origin[1] - base[1] + t * ray_y[None, :]
+    rel_z = origin[2] - base[2] + t * ray_z[:, None]
+    s = (rel_x * right[0] + rel_y * right[1]) / sign.width + 0.5
+    u = (rel_x * up[0] + rel_y * up[1] + rel_z * up[2]) / sign.height
+    hit = (t > 1e-3) & (t < wall_dist[None, :]) & (s >= 0) & (s < 1) & (u >= 0) & (u < 1)
+    if not hit.any():
+        return
+    ih, iw = sign.image.shape[:2]
+    rows = np.clip(((1.0 - u[hit]) * ih).astype(np.int64), 0, ih - 1)
+    cols = np.clip((s[hit] * iw).astype(np.int64), 0, iw - 1)
+    texels = sign.image[rows, cols].astype(np.float32)
+    image[hit] = image[hit] * (1.0 - sign.opacity) + texels * sign.opacity
+
+
 def render(maze: Maze, atlas: np.ndarray, camera: Camera, width: int, height: int, fov: float,
-           lights: List[Light], t: float, bpm: float) -> np.ndarray:
+           lights: List[Light], t: float, bpm: float, sign: Optional[Sign] = None) -> np.ndarray:
     """
     One frame, height x width x 3 uint8. Walls are found per column with a
     grid walk (DDA) along the cell edges; floor and ceiling are cast per
@@ -645,6 +703,8 @@ def render(maze: Maze, atlas: np.ndarray, camera: Camera, width: int, height: in
         fade = np.where(room_walls, np.clip(1.3 - v, 0.2, 1.3), 0.0)
         image += wash[None, :, :] * fade[..., None]
 
+    if sign is not None:
+        draw_sign(image, sign, camera, ray_x, ray_y, focal, dist)
     return np.clip(image, 0, 255).astype(np.uint8)
 
 
@@ -710,7 +770,8 @@ class Tile3DMazeScanner(AssetScanner):
 class Tile3DMaze(Tile):
     """
     Walks a 3D maze, starting once it first comes on screen.
-    Phases: "start" (facing the start picture) -> "walk" -> "dance" -> (a new maze) "start" ...
+    Phases: "start" (behind the start image) -> "fold" (it folds down) -> "walk" -> "dance"
+    -> (a new maze) "start" ...
     """
 
     TYPE = "3d maze"
@@ -726,6 +787,7 @@ class Tile3DMaze(Tile):
         self._generation = 0  # counts mazes, so pictures loading for an old one are dropped
         self._pending_pictures = 0
         self._ready = False
+        self._pool = ctx.pool
         self._now = 0.0
         self._last_time: Optional[float] = None  # None until first visible
         self._image: Optional[QImage] = None  # the latest frame
@@ -749,10 +811,11 @@ class Tile3DMaze(Tile):
         self.path = self.maze.solve(self.start, way_out, cfg.solver, rng)
         self.lights = make_lights(self.maze.room, rng)
 
-        # The camera starts behind the cell's centre, facing the dead end's back wall
-        sx, sy = self.start[0] + 0.5 + way_out[0] * START_BACK, self.start[1] + 0.5 + way_out[1] * START_BACK
+        # The camera starts behind the cell's centre, looking down the corridor out of the dead end
+        sx, sy = self.start[0] + 0.5 - way_out[0] * START_BACK, self.start[1] + 0.5 - way_out[1] * START_BACK
         self._pos = (sx, sy)
-        self._angle = math.atan2(-way_out[1], -way_out[0])
+        self._angle = math.atan2(way_out[1], way_out[0])
+        self._way_out = way_out
         self._waypoints = [(c + 0.5, r + 0.5) for c, r in self.path[1:]] + [self.maze.room_centre()]
         self._waypoint = 0
         self.phase = "start"
@@ -769,44 +832,71 @@ class Tile3DMaze(Tile):
         atlas[WOOD] = wood_texture(size, np_rng)
         atlas[CEILING] = ceiling_texture(size, np_rng)
         atlas[DANCE_WALL] = dance_wall_texture(size, np_rng)
-        atlas[START_PICTURE] = framed(atlas[BRICK], None, picture_box(size, start=True))
         atlas[FIRST_PICTURE:] = atlas[BRICK]  # plain brick until a picture arrives
         self.atlas = atlas
-        start_face = (self.start, (-way_out[0], -way_out[1]))
-        self.maze.set_texture(start_face, START_PICTURE)
-        slots = [(start_face, START_PICTURE, True)]
-        slots += [(face, FIRST_PICTURE + i, False) for i, face in enumerate(faces)]
-        for face, slot, _ in slots[1:]:
+        slots = [(face, FIRST_PICTURE + i) for i, face in enumerate(faces)]
+        for face, slot in slots:
             self.maze.set_texture(face, slot)
         self.picture_paths: Dict[int, str] = {}
+        self.start_image_path: Optional[str] = None
+        self._sign_image: Optional[np.ndarray] = None
+        self._start_seen = False  # the start image has been seen whole: its countdown is running
         self._pending_pictures = 0
+        self._request_start_image()
         self._request_pictures(slots)
+        if self._pending_pictures == 0:
+            self._ready = True  # nothing to wait for
         self._stale = True
 
-    def _request_pictures(self, slots: List[Tuple[Face, int, bool]]) -> None:
+    def _request_start_image(self) -> None:
+        """Ask the asset loader for an image from the tile's pool, to stand in front of the solver."""
+        loader, pool = self._asset_loader, self._pool
+        meta_tile = pool.peek(["image"], self._rng) if pool is not None else None
+        if loader is None or meta_tile is None:
+            if loader is not None:
+                logger.info("%s: no images in its pool, so no start image.", self.meta_tile.resource_filename)
+            return  # no start image: the solver sets off at once
+        self.start_image_path = meta_tile.resource_filename
+        generation = self._generation
+        self._pending_pictures += 1
+        height = max(16, 2 * self._cfg.texture_size)
+
+        def loaded(image: Optional[QImage]) -> None:
+            if self._removed or generation != self._generation:
+                return
+            self._pending_pictures -= 1
+            if image is not None and not image.isNull():
+                self._sign_image = qimage_to_rgb(image)
+                self._stale = True
+            else:
+                self.start_image_path = None
+            if self._pending_pictures <= 0:
+                self._ready = True
+
+        loader.request_scaled_image(meta_tile.resource_filename, height, loaded,
+                                    transform=_fit_into(height * 4, height))
+
+    def _request_pictures(self, slots: List[Tuple[Face, int]]) -> None:
         """Ask the asset loader for images already in its cache, scaled to fit each slot's frame."""
         loader = self._asset_loader
         paths = loader.cached_paths() if loader is not None else []
-        if not paths:
-            self._ready = True  # nothing to wait for: the frames stay empty
-            return
+        if loader is None or not paths:
+            return  # the walls stay plain brick
         self._rng.shuffle(paths)
         generation = self._generation
-        size = self._cfg.texture_size
-        assert loader is not None
-        for i, (_, slot, start) in enumerate(slots):
+        box = picture_box(self._cfg.texture_size)
+        for i, (_, slot) in enumerate(slots):
             path = paths[i % len(paths)]
-            box = picture_box(size, start)
             self._pending_pictures += 1
             self.picture_paths[slot] = path
 
-            def loaded(image: Optional[QImage], slot=slot, box=box, start=start) -> None:
-                self._on_picture(image, generation, slot, box, start)
+            def loaded(image: Optional[QImage], slot=slot) -> None:
+                self._on_picture(image, generation, slot, box)
 
             loader.request_scaled_image(path, box[3], loaded, transform=_fit_into(box[2], box[3]))
 
     def _on_picture(self, image: Optional[QImage], generation: int, slot: int,
-                    box: Tuple[int, int, int, int], start: bool) -> None:
+                    box: Tuple[int, int, int, int]) -> None:
         """Runs on the GUI thread (via AssetLoader.process_completed)."""
         if self._removed or generation != self._generation:
             return
@@ -816,7 +906,7 @@ class Tile3DMaze(Tile):
             atlas[slot] = framed(atlas[BRICK], qimage_to_rgb(image), box)
             self.atlas = atlas
             self._stale = True
-        elif not start:
+        else:
             self.picture_paths.pop(slot, None)  # stays plain brick
         if self._pending_pictures <= 0:
             self._ready = True
@@ -837,7 +927,16 @@ class Tile3DMaze(Tile):
         self._last_time = now
 
         if self.phase == "start":
-            if now - self._phase_since >= self._cfg.start_seconds:
+            if self.start_image_path is None:
+                self._set_phase("walk", now)  # no start image (or it failed to load): set off at once
+            elif not self._start_seen:
+                # The countdown starts the first time it's loaded and the whole tile is on screen
+                self._phase_since = now
+                self._start_seen = self._sign_image is not None and self.fully_visible
+            elif now - self._phase_since >= self._cfg.start_seconds:
+                self._set_phase("fold", now)
+        if self.phase == "fold":
+            if now - self._phase_since >= self._cfg.fold_seconds:
                 self._set_phase("walk", now)
         elif self.phase == "walk":
             self._walk(dt, now)
@@ -849,7 +948,7 @@ class Tile3DMaze(Tile):
                 self._new_maze()
                 self._phase_since = now
 
-        # Facing the start picture nothing moves, so it's only rendered again when something changed.
+        # Behind the start image nothing moves, so it's only rendered again when something changed.
         # A frame is due a little early, so rounding never makes it wait a whole tick longer
         frame_due = self._rendered_at is None or (self.phase != "start"
                                                   and now - self._rendered_at >= 0.9 / self._cfg.fps)
@@ -859,7 +958,7 @@ class Tile3DMaze(Tile):
             w, h = self.render_size()
             self._job = _render_workers.submit(_render_frame, self.meta_tile.resource_filename, self.maze,
                                                self.atlas, self.camera, w, h, self._cfg.fov, self.lights,
-                                               now, self._cfg.bpm)
+                                               now, self._cfg.bpm, self.sign)
             self._collect_frame()  # done already when tests run jobs inline
 
     def _collect_frame(self) -> None:
@@ -917,6 +1016,26 @@ class Tile3DMaze(Tile):
         return Camera(self._pos[0], self._pos[1], self._angle, eye)
 
     @property
+    def sign(self) -> Optional[Sign]:
+        """The start image as it stands now, or None once it has folded away (or there's none)."""
+        image = self._sign_image
+        if image is None or self.phase not in ("start", "fold"):
+            return None
+        fold, opacity = 0.0, self._cfg.start_opacity
+        if self.phase == "fold" and self._phase_since is not None:
+            p = min(1.0, (self._now - self._phase_since) / self._cfg.fold_seconds) if self._cfg.fold_seconds > 0 else 1.0
+            fold = math.pi / 2 * p * p  # falling: slow at first, then faster
+            opacity *= min(1.0, (1.0 - p) / 0.3)  # fades out as it lands
+        ih, iw = image.shape[:2]
+        box_w, box_h = SIGN_BOX
+        scale = min(box_w / iw, box_h / ih)
+        width, height = iw * scale, ih * scale
+        dx, dy = self._way_out
+        return Sign(image=image, x=self._pos[0] + dx * SIGN_DISTANCE, y=self._pos[1] + dy * SIGN_DISTANCE,
+                    bottom=EYE_HEIGHT - height / 2, facing=math.atan2(dy, dx), width=width, height=height,
+                    fold=fold, opacity=opacity)
+
+    @property
     def position(self) -> Tuple[float, float]:
         return self._pos
 
@@ -929,6 +1048,10 @@ class Tile3DMaze(Tile):
     def can_swap(self) -> bool:
         """Only once the solver has been on the dance floor for "dance seconds"."""
         return self.room_since is not None and self._now - self.room_since >= self._cfg.dance_seconds
+
+    def holds_focus(self) -> bool:
+        """Zoomed in, the maze stays until it's finished: solved, and danced on for "dance seconds"."""
+        return not self.can_swap()
 
     def describe(self) -> str:
         cfg = self._cfg
@@ -952,7 +1075,8 @@ class Tile3DMaze(Tile):
         """A frame rendered now, on this thread."""
         w, h = self.render_size()
         with timed("render 3d maze", self.meta_tile.resource_filename):
-            rgb = render(self.maze, self.atlas, self.camera, w, h, self._cfg.fov, self.lights, self._now, self._cfg.bpm)
+            rgb = render(self.maze, self.atlas, self.camera, w, h, self._cfg.fov, self.lights, self._now,
+                         self._cfg.bpm, self.sign)
         return rgb_to_qimage(rgb)
 
     def draw(self, painter: QPainter) -> None:
@@ -973,7 +1097,7 @@ class Tile3DMaze(Tile):
 
 
 def _render_frame(name: str, maze: Maze, atlas: np.ndarray, camera: Camera, width: int, height: int, fov: float,
-                  lights: List[Light], t: float, bpm: float) -> QImage:
+                  lights: List[Light], t: float, bpm: float, sign: Optional[Sign]) -> QImage:
     """Runs on a render worker. Everything it reads is replaced, never changed, by the tile."""
     with background("render 3d maze", name):
-        return rgb_to_qimage(render(maze, atlas, camera, width, height, fov, lights, t, bpm))
+        return rgb_to_qimage(render(maze, atlas, camera, width, height, fov, lights, t, bpm, sign))

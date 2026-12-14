@@ -40,6 +40,7 @@ class FocusConfig:
     dim: float           # 0..1, how much the layers behind are darkened
     video_min_length: float = 10.0  # videos this long stay until played through; < 0 = never wait
     video_max_seconds: float = 300.0  # longest a video holds the zoom; <= 0 = no limit
+    hold_max_seconds: float = 300.0  # longest a tile's holds_focus() keeps the zoom (a 3D maze); <= 0 = no limit
 
 
 @section_config
@@ -54,6 +55,7 @@ def focus_config() -> FocusConfig:
         dim=min(1.0, max(0.0, section.get_number("dim"))),
         video_min_length=section.get_number("video min length"),
         video_max_seconds=section.get_number("video max seconds"),
+        hold_max_seconds=section.get_number("hold max seconds"),
     )
 
 
@@ -64,7 +66,8 @@ class TileFocus:
     """
     A focused tile, from zooming in to zooming back out. `zoom` goes 0 -> 1
     over "zoom seconds", holds for "seconds" (longer for a long video that
-    hasn't played through yet, see waiting_for_playback), then goes back to 0.
+    hasn't played through yet, or a tile whose holds_focus() says so, such as
+    an unfinished 3D maze; see waiting_for_tile), then goes back to 0.
     """
 
     def __init__(self, tile: Tile, layer: "ScrollLayer", target: QRectF, config: Optional[FocusConfig] = None):
@@ -95,11 +98,18 @@ class TileFocus:
                 self.zoom = min(1.0, self.zoom + step)
             else:
                 self._held += seconds
-                if self._held >= self.config.seconds and not self.waiting_for_playback():
+                if self._held >= self.config.seconds and not self.waiting_for_tile():
                     self.leaving = True
             return False
         self.zoom = max(0.0, self.zoom - step)
         return self.zoom <= 0.0
+
+    def waiting_for_tile(self) -> bool:
+        """True while the tile keeps the zoom past "seconds": waiting_for_playback(), or holds_focus()."""
+        if self.waiting_for_playback():
+            return True
+        max_seconds = self.config.hold_max_seconds
+        return self.tile.holds_focus() and not (0 < max_seconds <= self._held)
 
     def waiting_for_playback(self) -> bool:
         """

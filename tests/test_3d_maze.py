@@ -13,11 +13,15 @@ from PySide6.QtGui import QColor, QImage, QPainter
 
 from src.Settings import Settings
 from src.Tile import TileContext
-from src.Tile3DMaze import (BRICK, CEILING, DANCE_WALL, DIRECTIONS, FIRST_PICTURE, SOLVERS, START_PICTURE, WOOD,
-                            Camera, Maze, Tile3DMaze, Tile3DMazeScanner, maze3d_config, render)
+from src.AssetLibrary import AssetPools
+from src.AssetPicker import AssetPicker
+from src.HorizontalStrip import HorizontalStrip, StripConfig
+from src.Tile3DMaze import (BRICK, CEILING, DANCE_WALL, DIRECTIONS, FIRST_PICTURE, SOLVERS, WOOD, Camera, Maze,
+                            Sign, Tile3DMaze, Tile3DMazeScanner, maze3d_config, render)
+from helpers import make_strip, meta
 
 SMALL = {"maze size": [8, 6], "room size": [3, 2], "render height": 60, "texture size": 16,
-         "speed": 4.0, "turn speed": 360, "start seconds": 1.0, "dance seconds": 2.0, "restart seconds": 5.0}
+         "speed": 4.0, "turn speed": 360, "start seconds": 1.0, "fold seconds": 0.5, "dance seconds": 2.0, "restart seconds": 5.0}
 
 
 def make_tile(use_settings, seed: int = 0, ctx: Optional[TileContext] = None, /, **overrides: Any) -> Tile3DMaze:
@@ -149,21 +153,17 @@ def test_pictures_hang_along_the_path():
 # ----------------------------------------------------------------------
 # Walking
 # ----------------------------------------------------------------------
-def test_waits_until_visible_then_faces_the_start_picture(use_settings):
+def test_waits_until_visible_looking_out_of_the_dead_end(use_settings):
     tile = make_tile(use_settings)
     position = tile.position
     for now in (1.0, 5.0, 50.0):
         tile.tick(now, False)
     assert tile.phase == "start" and tile.position == position
-    tile.tick(60.0, True)
-    tile.tick(60.9, True)
-    assert tile.phase == "start"
-    # Facing the start picture on the wall ahead
     cam = tile.camera
     d = (round(math.cos(cam.angle)), round(math.sin(cam.angle)))
-    assert tile.maze.texture((tile.start, d)) == START_PICTURE
-    tile.tick(61.1, True)
-    assert tile.phase == "walk"
+    assert not tile.maze.has_wall(tile.start, d), "facing the way out"
+    tile.tick(60.0, True)
+    assert tile.phase == "walk", "without a start image it sets off at once"
 
 
 @pytest.mark.parametrize("solver", SOLVERS)
@@ -200,6 +200,16 @@ def test_swappable_after_dancing_then_restarts(use_settings):
     tile.tick(now, True)
     assert tile.cycles == 1 and tile.phase == "start" and tile.maze is not old_maze
     assert not tile.can_swap()
+
+
+def test_holds_a_zoom_until_it_has_finished_dancing(use_settings):
+    tile = make_tile(use_settings, 4)
+    assert tile.holds_focus()
+    run_until(tile, "dance")
+    assert tile.room_since is not None
+    assert tile.holds_focus()
+    tile.tick(tile.room_since + SMALL["dance seconds"], True)
+    assert not tile.holds_focus()
 
 
 def test_never_restarts_with_zero_restart_seconds(use_settings):
@@ -253,10 +263,10 @@ def test_pictures_come_from_the_image_cache(use_settings):
     tile = make_tile(use_settings, 0, TileContext(asset_loader=loader), pictures=4)  # type: ignore[arg-type]
     assert not tile.is_ready()
     assert {path for path, *_ in loader.requests} <= {"a.png", "b.png"}
-    assert len(loader.requests) == 5  # the start picture and four on the walls
+    assert len(loader.requests) == 4
     loader.deliver()
     assert tile.is_ready()
-    for slot in [START_PICTURE] + [FIRST_PICTURE + i for i in range(4)]:
+    for slot in [FIRST_PICTURE + i for i in range(4)]:
         texture = tile.atlas[slot]
         assert (texture == (0, 255, 0)).all(axis=-1).any(), "the picture is in its frame"
         assert texture.shape[:2] == (16, 16)
@@ -283,7 +293,7 @@ def test_pictures_for_an_old_maze_are_dropped(use_settings):
     run_until(tile, "dance")
     assert tile.room_since is not None
     tile.tick(tile.room_since + SMALL["restart seconds"], True)  # a new maze asks for new pictures
-    assert tile.cycles == 1 and len(loader.requests) == 3
+    assert tile.cycles == 1 and len(loader.requests) == 2
     atlas = tile.atlas
     green = QImage(8, 4, QImage.Format.Format_RGB32)
     green.fill(QColor(0, 255, 0))
@@ -292,6 +302,125 @@ def test_pictures_for_an_old_maze_are_dropped(use_settings):
     assert tile.atlas is atlas and not tile.is_ready()
     loader.deliver()
     assert tile.is_ready()
+
+
+# ----------------------------------------------------------------------
+# The start image
+# ----------------------------------------------------------------------
+def image_pool() -> AssetPicker:
+    return AssetPicker([meta("start.png", 400, 300, type="image"), meta("clip.mp4", 400, 300, type="video")])
+
+
+def make_started(use_settings, fail: bool = False, **overrides: Any):
+    loader = FakeLoader([], fail=fail)
+    ctx = TileContext(asset_loader=loader, pool=image_pool())  # type: ignore[arg-type]
+    return make_tile(use_settings, 0, ctx, **overrides), loader
+
+
+def test_the_start_image_comes_from_the_pool_and_is_waited_for(use_settings):
+    tile, loader = make_started(use_settings)
+    assert [path for path, *_ in loader.requests] == ["start.png"]  # an image, not the video
+    assert tile.start_image_path == "start.png" and not tile.is_ready() and tile.sign is None
+    tile.tick(0.0, True)
+    tile.tick(5.0, True)
+    assert tile.phase == "start", "waits for its start image"
+    loader.deliver()
+    assert tile.is_ready()
+
+
+def test_the_start_image_stands_then_folds_down_and_the_solver_sets_off(use_settings):
+    tile, loader = make_started(use_settings)
+    loader.deliver()
+    position = tile.position
+    tile.tick(0.0, True)
+    sign = tile.sign
+    assert sign is not None and sign.fold == 0.0 and sign.opacity == pytest.approx(0.8)
+    assert 0 < sign.width <= 0.9 and 0 < sign.height <= 0.8
+    assert sign.width / sign.height == pytest.approx(2.0, rel=0.05)  # the shape of FakeLoader's image
+    # In front of the camera, the way it looks
+    cam = tile.camera
+    ahead = (sign.x - cam.x) * math.cos(cam.angle) + (sign.y - cam.y) * math.sin(cam.angle)
+    assert ahead == pytest.approx(0.75)
+
+    tile.tick(0.99, True)
+    assert tile.phase == "start" and tile.sign is not None and tile.sign.fold == 0.0
+    tile.tick(1.0, True)
+    assert tile.phase == "fold"
+    folds, opacities = [], []
+    for now in (1.1, 1.25, 1.4, 1.49):
+        tile.tick(now, True)
+        assert tile.phase == "fold" and tile.position == position, "the solver waits for the fold"
+        sign = tile.sign
+        assert sign is not None
+        folds.append(sign.fold)
+        opacities.append(sign.opacity)
+    assert folds == sorted(folds) and 0 < folds[0] and folds[-1] < math.pi / 2
+    assert opacities == sorted(opacities, reverse=True) and opacities[-1] < 0.2
+    tile.tick(1.5, True)
+    assert tile.phase == "walk" and tile.sign is None
+    tile.tick(1.6, True)
+    assert tile.position != position
+
+
+def test_the_start_countdown_waits_until_the_whole_tile_is_on_screen(use_settings):
+    tile, loader = make_started(use_settings)
+    loader.deliver()
+    tile.fully_visible = False  # scrolling in
+    for now in (0.0, 5.0, 10.0):
+        tile.tick(now, True)
+    assert tile.phase == "start"
+    tile.fully_visible = True
+    tile.tick(10.5, True)
+    tile.tick(11.4, True)
+    assert tile.phase == "start"
+    tile.fully_visible = False  # once started, the countdown runs on even as it scrolls away
+    tile.tick(11.5, True)
+    assert tile.phase == "fold"
+
+
+def test_strips_say_which_tiles_are_wholly_on_screen(tile_type):
+    tile_type("fake")
+    strip = make_strip([meta("a", 300, 100)], width=1000)
+    strip.scroll(150.0)
+    whole = [t.fully_visible for t in strip.tiles]
+    expected = [t.x >= 0 and t.right <= 1000 for t in strip.tiles]
+    assert whole == expected and any(whole) and not all(whole)
+
+
+def test_layers_without_files_in_their_pools_offer_every_asset():
+    image, maze = meta("a.png", type="image"), meta("3d maze:0", type="3d maze")
+    pools = AssetPools(all=[image, maze], pools={"r": [image, maze]}, procedural=[maze])
+    assert pools.content_for(["r"]) == [image, maze]
+    assert pools.content_for(["gen"]) == [image, maze], "a pool no source has: everything"
+    assert AssetPools(all=[maze], pools={}, procedural=[maze]).content_for(["gen"]) == [maze]
+
+
+def test_a_failed_start_image_sets_off_at_once(use_settings):
+    tile, loader = make_started(use_settings, fail=True)
+    loader.deliver()
+    assert tile.is_ready() and tile.start_image_path is None
+    tile.tick(0.0, True)
+    assert tile.phase == "walk"
+
+
+def test_peek_picks_by_weight_without_spending_it():
+    a, b, c = meta("a.png", type="image"), meta("b.png", type="image"), meta("c.mp4", type="video")
+    picker = AssetPicker([a, b, c])
+    picker.disable(b)
+    rng = random.Random(0)
+    assert {picker.peek(["image"], rng) for _ in range(20)} == {a}
+    assert picker.weight(a) == a.weight, "peeking spends nothing"
+    assert picker.peek(["2d maze"], rng) is None
+
+
+def test_strips_hand_their_tiles_their_pools_before_the_types_filter():
+    strip = HorizontalStrip(TileContext(), StripConfig(gap_px=0, swap_seconds=(0.0, 0.0), swap_edge_margin=0))
+    assert strip._ctx.pool is strip.content_pool
+    image, maze = meta("a.png", type="image"), meta("3d maze:0", type="3d maze")
+    strip.set_meta_tiles([maze], [image, maze])  # a layer with "types": ["3d maze"]
+    assert strip.picker.peek(["image"]) is None and strip.content_pool.peek(["image"]) is image
+    strip.set_meta_tiles([image])
+    assert strip.content_pool.peek(["image"]) is image
 
 
 # ----------------------------------------------------------------------
@@ -362,14 +491,18 @@ def test_the_dance_room_is_lit(use_settings):
 
 
 def test_tile_renders_frames_while_moving_and_holds_still_at_the_start(use_settings, qapp):
-    tile = make_tile(use_settings, 8, **{"fps": 10})
+    tile, loader = make_started(use_settings, fps=10)
+    loader.deliver()
     tile.tick(0.0, True)
     first = tile.content_key()
     assert tile.render_size() == (80, 60)
     for i in range(1, 9):
         tile.tick(i * 0.1, True)
-    assert tile.content_key() == first, "nothing moves facing the start picture"
-    now = run_until(tile, "walk", 0.8)
+    assert tile.content_key() == first, "nothing moves behind the start image"
+    now = run_until(tile, "fold", 0.8)
+    tile.tick(now + 0.1, True)
+    assert tile.content_key() != first, "the fold is animated"
+    now = run_until(tile, "walk", now + 0.1)
     keys = set()
     for i in range(10):
         tile.tick(now + i * 0.1, True)
@@ -384,6 +517,33 @@ def test_tile_renders_frames_while_moving_and_holds_still_at_the_start(use_setti
     painter.end()
     assert canvas.pixelColor(5, 45) == QColor(Qt.GlobalColor.black)
     assert canvas.pixelColor(60, 45) != QColor(Qt.GlobalColor.black)
+
+
+def white_sign(x: float, **kw: Any) -> Sign:
+    image = np.full((8, 8, 3), 255, np.uint8)
+    return Sign(**{"image": image, "x": x, "y": 4.5, "bottom": 0.1, "facing": 0.0, "width": 0.8,
+                   "height": 0.8, **kw})
+
+
+def test_render_draws_the_sign_in_front_and_blends_it():
+    hall, atlas = open_hall(), solid_atlas()
+    cam = Camera(4.0, 4.5, 0.0)
+    plain = render(hall, atlas, cam, 64, 48, 66, [], 0.0, 0)
+    solid = render(hall, atlas, cam, 64, 48, 66, [], 0.0, 0, white_sign(5.0))
+    half = render(hall, atlas, cam, 64, 48, 66, [], 0.0, 0, white_sign(5.0, opacity=0.5))
+    assert (solid[24, 32] == 255).all() and (solid[24, 2] == plain[24, 2]).all()  # in the middle only
+    assert half[24, 32] == pytest.approx(plain[24, 32] * 0.5 + 127.5, abs=1)
+    behind_a_wall = render(hall, atlas, cam, 64, 48, 66, [], 0.0, 0, white_sign(9.0))
+    assert (behind_a_wall == plain).all()
+
+
+def test_a_folded_sign_lies_flat_away_from_the_viewer():
+    hall, atlas = open_hall(), solid_atlas()
+    cam = Camera(4.0, 4.5, 0.0)
+    plain = render(hall, atlas, cam, 64, 48, 66, [], 0.0, 0)
+    flat = render(hall, atlas, cam, 64, 48, 66, [], 0.0, 0, white_sign(5.0, fold=math.pi / 2 - 1e-6))
+    changed = np.argwhere((flat != plain).any(axis=-1))
+    assert changed.size and changed[:, 0].min() > 24, "only below the horizon"
 
 
 def test_draw_before_any_tick_renders_once(use_settings, qapp):

@@ -159,10 +159,12 @@ def test_tiles_made_while_paused_start_paused(Recording, clock):
 # ----------------------------------------------------------------------
 # The zoom
 # ----------------------------------------------------------------------
-def focus_on(tile, seconds=2.0, zoom_seconds=0.5, video_min_length=10.0, video_max_seconds=300.0):
+def focus_on(tile, seconds=2.0, zoom_seconds=0.5, video_min_length=10.0, video_max_seconds=300.0,
+             hold_max_seconds=300.0):
     layer = types.SimpleNamespace(y=50, layout=types.SimpleNamespace(tiles=[tile]))
     config = FocusConfig(enabled=True, seconds=seconds, zoom_seconds=zoom_seconds, blur=10, dim=0.3,
-                         video_min_length=video_min_length, video_max_seconds=video_max_seconds)
+                         video_min_length=video_min_length, video_max_seconds=video_max_seconds,
+                         hold_max_seconds=hold_max_seconds)
     return TileFocus(tile, layer, QRectF(0, 0, 800, 600), config), layer  # pyright: ignore[reportArgumentType]
 
 
@@ -246,6 +248,26 @@ def test_a_left_click_still_ends_a_videos_focus(Recording):
     zoomed_in_for(focus, 5.0)
     focus.leave()
     assert focus.advance(0.5)
+
+
+def test_a_tile_that_holds_the_focus_stays_until_it_lets_go(Recording):
+    tile = Recording(meta("m"), 0.0, 100, None)
+    tile.holding = True
+    tile.holds_focus = lambda: tile.holding
+    focus, _ = focus_on(tile)
+    assert not zoomed_in_for(focus, 30.0)  # well past "seconds"
+    tile.holding = False
+    focus.advance(0.1)
+    assert focus.leaving
+
+
+def test_holding_the_focus_lasts_at_most_hold_max_seconds(Recording):
+    tile = Recording(meta("m"), 0.0, 100, None)
+    tile.holds_focus = lambda: True
+    focus, _ = focus_on(tile, hold_max_seconds=20.0)
+    assert not zoomed_in_for(focus, 19.5)
+    focus.advance(0.6)
+    assert focus.leaving
 
 
 def test_video_tiles_report_their_playback():

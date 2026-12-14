@@ -194,7 +194,7 @@ class Settings(SettingsSection):
             "color mode": "per pipe",  # "per pipe" or "per cycle" (one color for the whole picture)
         },
         # Settings for 3D maze tiles (Tile3DMaze): a first-person walk through a low-resolution maze to a
-        # dance floor, past pictures from the image cache (images already loaded, so nothing new is read)
+        # dance floor, past pictures on the walls from the image cache (images already loaded, so nothing new is read)
         "tile 3d maze": {
             "count": 1,              # entries in the selection pool; 0 = none
             "weight": 1.0,           # selection weight of each entry
@@ -214,7 +214,11 @@ class Settings(SettingsSection):
             "field of view": 66,     # horizontal, in degrees
             "speed": 2.0,            # cells walked per second
             "turn speed": 160,       # degrees turned per second at corners
-            "start seconds": 2.0,    # time spent facing the start picture before setting off
+            # A slightly translucent image from the layer's pool stands in front of the solver at the start,
+            # for "start seconds"; then it folds down flat over "fold seconds" and the solver sets off
+            "start seconds": 3.0,
+            "fold seconds": 1.2,
+            "start image opacity": 0.8,  # 0..1; 1 = not see-through
             "pictures": 12,          # pictures hung along the way (from the image cache; none when it's empty)
             "dance seconds": 6.0,    # time on the dance floor before the tile may be swapped
             "restart seconds": 30.0,  # a new maze starts after this long on the dance floor; 0 = never
@@ -251,6 +255,9 @@ class Settings(SettingsSection):
             # once (if it hasn't already), not just "seconds". Negative = never wait
             "video min length": 10.0,
             "video max seconds": 300.0,  # longest a video keeps the zoom; <= 0 = no limit
+            # A 3D maze stays zoomed until it's finished (solved, and danced on for its "dance seconds"),
+            # for at most this long; <= 0 = no limit
+            "hold max seconds": 300.0,
         },
         # GPU effects on tiles (src/TileShader*.py); only on the "opengl" renderer.
         # Each new tile rolls each enabled shader's chance; a tile can get several.

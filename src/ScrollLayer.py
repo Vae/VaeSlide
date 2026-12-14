@@ -157,8 +157,9 @@ class ScrollLayer:
         # Current speed in px/frame; starts at config.speed and can change at runtime
         self.speed = config.speed
 
-    def set_meta_tiles(self, meta_tiles: List[MetaTile]) -> None:
-        self.layout.set_meta_tiles(meta_tiles)
+    def set_meta_tiles(self, meta_tiles: List[MetaTile], content: Optional[List[MetaTile]] = None) -> None:
+        """The layer's assets, and its pools' assets before the "types" filter (see HorizontalStrip)."""
+        self.layout.set_meta_tiles(meta_tiles, content)
 
     def set_geometry(self, y: int, width: int, height: int) -> None:
         self.y = y

@@ -17,7 +17,7 @@ import logging
 import math
 import random
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import List, Optional, Tuple, cast
 
 from PySide6.QtCore import QPoint, QRect, QRectF, Qt
@@ -140,9 +140,10 @@ class SingleScene:
 
     def __init__(self, ctx: TileContext, config: Optional[SingleConfig] = None):
         self.config = config or single_config()
-        self._ctx = ctx
         self._assets: List[MetaTile] = []
         self._picker = AssetPicker()
+        self._content_pool = AssetPicker()  # the pools' assets before the "types" filter, as TileContext.pool
+        self._ctx = replace(ctx, pool=self._content_pool)
         self._width = 0
         self._height = 0
         self.tile: Optional[Tile] = None     # at x = 0, as tall as fits; StageView centres it
@@ -158,12 +159,16 @@ class SingleScene:
     # ------------------------------------------------------------------
     # Setup
     # ------------------------------------------------------------------
-    def set_meta_tiles(self, meta_tiles: List[MetaTile]) -> None:
-        """Use a new asset pool, discarding the current tile."""
+    def set_meta_tiles(self, meta_tiles: List[MetaTile], content: Optional[List[MetaTile]] = None) -> None:
+        """
+        Use a new asset pool, discarding the current tile. `content` is the pool
+        before the "types" filter (TileContext.pool); None = the same.
+        """
         self.removed()
         # A size is needed to fit an asset to the screen
         self._assets = [m for m in meta_tiles if m.width > 0 and m.height > 0]
         self._picker.set_assets(self._assets)
+        self._content_pool.set_assets(self._assets if content is None else content)
         self._retry_at = 0.0
 
     def resize(self, width: int, height: int) -> None:

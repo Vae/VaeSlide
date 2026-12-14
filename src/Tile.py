@@ -7,6 +7,7 @@ from src import TileShaders
 
 if TYPE_CHECKING:
     from src.AssetLoader import AssetLoader
+    from src.AssetPicker import AssetPicker
     from src.MediaHistory import MediaHistory
     from src.TileShaders import TileShader
     from src.Transitions import ActiveTransition, Transition
@@ -38,6 +39,10 @@ class TileContext:
     asset_loader: Optional["AssetLoader"] = None  # background image loading (TileImage)
     gpu: bool = False  # painting with OpenGL, so tile shaders run and can need larger content (detail_scale)
     history: Optional["MediaHistory"] = None  # records every asset shown (.media_history.txt); None = not recorded
+    # The assets of the pools of the strip (or single mode) making the tile, before its "types" filter, for a
+    # tile that shows some inside itself (a 3D maze's start image). Each strip hands its tiles a copy of the
+    # context with its own (HorizontalStrip.content_pool)
+    pool: Optional["AssetPicker"] = None
 
 
 class Tile:
@@ -78,6 +83,9 @@ class Tile:
         self.history: List[MetaTile] = []
         # Set once the tile has been shown and its asset added to the media history (MediaHistory.py)
         self.recorded = False
+        # The whole tile is on screen (or it covers the screen). The strip sets it each frame before
+        # tick(), for a tile that waits until it can be seen whole (a 3D maze's start image)
+        self.fully_visible = True
 
     def describe(self) -> str:
         """One-line description, logged when the tile is left-clicked."""
@@ -159,6 +167,16 @@ class Tile:
     def played_through(self) -> bool:
         """True once the tile's media has played to the end at least once (always, without media)."""
         return True
+
+    def holds_focus(self) -> bool:
+        """
+        True while the tile, zoomed in by a left click, should stay zoomed past
+        the usual "tile focus" seconds, to show something through to its end
+        (a 3D maze reaching its dance floor). The focus waits at most "tile
+        focus"."hold max seconds". Long videos wait through played_through()
+        instead.
+        """
+        return False
 
     def set_paused(self, paused: bool) -> None:
         """
