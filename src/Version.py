@@ -7,4 +7,4 @@ to publish a release whose tag doesn't match. See "Publishing a release"
 in README.md.
 """
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
