@@ -79,7 +79,7 @@ def qapp():
 def use_settings(tmp_path, monkeypatch):
     """
     Install isolated settings. Call the fixture with a dict to override
-    values, e.g. use_settings({"tile maze": {"speed": 50}}). Without a call,
+    values, e.g. use_settings({"tile 2d maze": {"speed": 50}}). Without a call,
     the test sees the built-in defaults.
     """
     def install(values: dict | None = None) -> Settings:

@@ -33,12 +33,12 @@ def test_sources_in_order(tmp_path):
     pics.mkdir()
     vids.mkdir()
     path = write_assets(tmp_path, {"sources": [
-        {"type": "maze", "path": posix(pics)},
+        {"type": "2d maze", "path": posix(pics)},
         {"type": "image", "path": posix(pics)},
         {"type": "video", "path": str(vids)},  # backslashes are normalized
     ]})
     assert read_asset_sources(path) == [
-        AssetSource("maze", posix(pics), 0),
+        AssetSource("2d maze", posix(pics), 0),
         AssetSource("image", posix(pics), 0),
         AssetSource("video", posix(vids), 0),
     ]
@@ -387,7 +387,7 @@ def test_missing_folder_returns_empty_list(tmp_path, media_cache, scanner):
 # Registry
 # ----------------------------------------------------------------------
 def test_registry_entries_are_consistent():
-    assert set(TILE_TYPES) == {"image", "video", "maze", "3d pipes"}
+    assert set(TILE_TYPES) == {"image", "video", "2d maze", "3d pipes"}
     for name, cls in TILE_TYPES.items():
         assert cls.TYPE == name
         assert cls.SCANNER is not None and issubclass(cls.SCANNER, AssetScanner)

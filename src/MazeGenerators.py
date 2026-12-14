@@ -1,5 +1,5 @@
 """
-Step-by-step maze generators for TileMaze.
+Step-by-step maze generators for Tile2DMaze.
 
 Each generator takes (cols, rows, rng) and yields one event per animation
 step, so the maze can be drawn gradually:

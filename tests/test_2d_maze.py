@@ -1,4 +1,4 @@
-"""Maze generators and the TileMaze lifecycle."""
+"""Maze generators and the Tile2DMaze lifecycle."""
 
 import itertools
 import random
@@ -9,7 +9,7 @@ import pytest
 from src.MazeGenerators import ALGORITHMS
 from src.Settings import Settings
 from src.Tile import TileContext
-from src.TileMaze import TileMaze, TileMazeScanner, maze_config
+from src.Tile2DMaze import Tile2DMaze, Tile2DMazeScanner, maze_config
 
 SIZES = [(2, 2), (7, 5), (20, 13), (1 + 30, 3)]
 
@@ -66,10 +66,10 @@ def test_generators_are_deterministic_for_a_seed(algorithm):
 # Settings
 # ----------------------------------------------------------------------
 def test_maze_config_validation(use_settings):
-    use_settings({"tile maze": {"maze size": [1, 9999], "algorithm": "nope", "speed": -1,
+    use_settings({"tile 2d maze": {"maze size": [1, 9999], "algorithm": "nope", "speed": -1,
                                 "wall size": 5, "count": -3, "hold seconds": -1}})
     cfg = maze_config()
-    defaults = Settings.DEFAULTS["tile maze"]
+    defaults = Settings.DEFAULTS["tile 2d maze"]
     assert (cfg.cols, cfg.rows) == tuple(defaults["maze size"])
     assert cfg.algorithm == "random"
     assert cfg.speed == defaults["speed"]
@@ -79,25 +79,25 @@ def test_maze_config_validation(use_settings):
 
 
 def test_scanner_entries(use_settings):
-    use_settings({"tile maze": {"count": 3, "weight": 7.0, "maze size": [10, 5], "wall size": 0.5}})
-    metas = TileMazeScanner().scan(None)
+    use_settings({"tile 2d maze": {"count": 3, "weight": 7.0, "maze size": [10, 5], "wall size": 0.5}})
+    metas = Tile2DMazeScanner().scan(None)
     assert [m.resource_filename for m in metas] == ["maze:0", "maze:1", "maze:2"]
-    assert all(m.type == "maze" and m.weight == 7.0 for m in metas)
+    assert all(m.type == "2d maze" and m.weight == 7.0 for m in metas)
     # Aspect ratio of the drawn maze: (cols + wall) : (rows + wall)
     assert metas[0].width / metas[0].height == pytest.approx(10.5 / 5.5)
-    assert not TileMazeScanner.NEEDS_PATH
+    assert not Tile2DMazeScanner.NEEDS_PATH
 
 
 # ----------------------------------------------------------------------
-# TileMaze lifecycle
+# Tile2DMaze lifecycle
 # ----------------------------------------------------------------------
-def make_maze(use_settings, **overrides) -> TileMaze:
+def make_maze(use_settings, **overrides) -> Tile2DMaze:
     section = {"count": 1, "maze size": [6, 4], "speed": 1000, "solve": True,
                "hold seconds": 2.0, "flash seconds": 1.0, "algorithm": "prim"}
     section.update(overrides)
-    use_settings({"tile maze": section})
-    meta = TileMazeScanner().scan(None)[0]
-    return TileMaze(meta, 0.0, 120, TileContext())
+    use_settings({"tile 2d maze": section})
+    meta = Tile2DMazeScanner().scan(None)[0]
+    return Tile2DMaze(meta, 0.0, 120, TileContext())
 
 
 def run_until(maze, phases, start=0.0, step=0.05, limit=60.0):

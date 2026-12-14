@@ -141,7 +141,7 @@ class Settings(SettingsSection):
         # A right click changes to another asset right away.
         "single mode": {
             # Show only the assets.json sources with this pool (a name or a list of names), plus
-            # mazes and pipes, and only these tile types ("image", "video", "maze", "3d pipes"), like a
+            # mazes and pipes, and only these tile types ("image", "video", "2d maze", "3d pipes"), like a
             # layer's. None = all of them
             "pool": None,
             "types": None,
@@ -165,8 +165,8 @@ class Settings(SettingsSection):
             # Longest a video holds the scroll, in seconds, even if it hasn't finished. <= 0 = no limit
             "stop scroll max seconds": 300.0,
         },
-        # Settings for procedural maze tiles (TileMaze)
-        "tile maze": {
+        # Settings for procedural maze tiles (Tile2DMaze)
+        "tile 2d maze": {
             "count": 2,          # maze entries in the selection pool; 0 = no mazes
             "weight": 1.0,       # selection weight of each entry (like an image's weight)
             "maze size": [32, 18],  # [cols, rows] in cells, 2..500 each

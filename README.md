@@ -133,14 +133,14 @@ Give sources a `"pool"` name, and give a layer in `settings.json` the same `"poo
 {"layers": [
   {"speed": 0.5, "pool": "back"},
   {"speed": 2.0, "overlap": 0.1, "pool": ["front", "pets"], "types": ["image"]},
-  {"speed": 3.0, "overlap": 0.1, "types": ["video", "maze"]}
+  {"speed": 3.0, "overlap": 0.1, "types": ["video", "2d maze"]}
 ]}
 ```
 
 - A layer without a `"pool"` shows everything, pooled or not. A source without a `"pool"` is only shown on those layers.
 - A layer with a list of pools shows all of them together. A picture in more than one of them still only has its normal odds.
 - Mazes and 3D pipes are in every pool.
-- A layer's `"types"` limits it to those tile types (`"image"`, `"video"`, `"maze"`, `"3d pipes"`), on top of its pool. Without `"types"`, every type can appear. For example, `"types": ["image", "video"]` keeps mazes and pipes off a layer.
+- A layer's `"types"` limits it to those tile types (`"image"`, `"video"`, `"2d maze"`, `"3d pipes"`), on top of its pool. Without `"types"`, every type can appear. For example, `"types": ["image", "video"]` keeps mazes and pipes off a layer.
 - Swaps stay within the layer's pool, and the video limits still count videos across all layers.
 - A folder can be in several pools.
 
@@ -180,7 +180,7 @@ Settings are in `settings.json` in the repo root. If there isn't one, the app wr
   "archive directory": "C:/Pictures/archive",
   "tile transition": {"type": "random", "seconds": 1.0},
   "tile video": {"max loaded videos": 3, "stop scroll min length": 20},
-  "tile maze": {"count": 0},
+  "tile 2d maze": {"count": 0},
   "tile shaders": {
     "hue rotate": {"enabled": true, "chance": 0.15}
   },

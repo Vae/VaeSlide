@@ -1,6 +1,6 @@
 """
-TileMaze: a procedural tile that gradually draws a maze, then optionally
-solves it. Settings live in the "tile maze" section of settings.json.
+Tile2DMaze: a procedural tile that gradually draws a maze, then optionally
+solves it. Settings live in the "tile 2d maze" section of settings.json.
 """
 
 import logging
@@ -20,7 +20,7 @@ from src.Tile import MetaTile, Tile, TileContext
 
 logger = logging.getLogger(__name__)
 
-SETTINGS_SECTION = "tile maze"  # this module's section in settings.json
+SETTINGS_SECTION = "tile 2d maze"  # this module's section in settings.json
 MAX_STEPS_PER_TICK = 2000       # stops a long stall (e.g. after a hitch) from freezing a frame
 FLASH_HZ = 3.0                  # solution flashes per second once solved
 
@@ -44,7 +44,7 @@ class MazeConfig:
 
 @section_config
 def maze_config() -> MazeConfig:
-    """Validated "tile maze" settings, read once."""
+    """Validated "tile 2d maze" settings, read once."""
     section = get_settings().section(SETTINGS_SECTION)
     defaults = get_settings().DEFAULTS[SETTINGS_SECTION]
 
@@ -103,7 +103,7 @@ def _random_palette(rng: random.Random) -> Dict[str, QColor]:
     }
 
 
-class TileMazeScanner(AssetScanner):
+class Tile2DMazeScanner(AssetScanner):
     """Creates the maze entries for the selection pool from settings (there are no files)."""
 
     NEEDS_PATH = False
@@ -115,7 +115,7 @@ class TileMazeScanner(AssetScanner):
         width = round((cfg.cols + f) * 1000)
         height = round((cfg.rows + f) * 1000)
         meta_tiles = [
-            MetaTile(weight=cfg.weight, type=TileMaze.TYPE, width=width, height=height,
+            MetaTile(weight=cfg.weight, type=Tile2DMaze.TYPE, width=width, height=height,
                      resource_filename=f"maze:{i}", json_filename="")
             for i in range(cfg.count)
         ]
@@ -124,15 +124,15 @@ class TileMazeScanner(AssetScanner):
         return meta_tiles
 
 
-class TileMaze(Tile):
+class Tile2DMaze(Tile):
     """
     Draws a maze one generator step at a time, starting once it first comes
     on screen. When generation finishes it optionally animates the solution
     from the top-left entrance to the bottom-right exit.
     """
 
-    TYPE = "maze"
-    SCANNER = TileMazeScanner
+    TYPE = "2d maze"
+    SCANNER = Tile2DMazeScanner
 
     def __init__(self, meta_tile: MetaTile, x: float, h: int, ctx: TileContext):
         super().__init__(meta_tile, x, h, ctx)

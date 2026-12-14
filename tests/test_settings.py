@@ -15,7 +15,7 @@ def write_settings(tmp_path, data) -> Settings:
 def test_missing_file_uses_defaults(tmp_path):
     settings = Settings(str(tmp_path / "nope.json"))
     assert settings.get("global speed") == Settings.DEFAULTS["global speed"]
-    assert settings.section("tile maze").get("algorithm") == "random"
+    assert settings.section("tile 2d maze").get("algorithm") == "random"
 
 
 def test_missing_file_is_written_with_the_defaults(tmp_path):
@@ -60,8 +60,8 @@ def test_section_that_is_not_an_object_keeps_defaults(tmp_path):
 
 
 def test_defaults_are_not_mutated_by_overrides(tmp_path):
-    write_settings(tmp_path, {"tile maze": {"count": 99}})
-    assert Settings.DEFAULTS["tile maze"]["count"] == 2
+    write_settings(tmp_path, {"tile 2d maze": {"count": 99}})
+    assert Settings.DEFAULTS["tile 2d maze"]["count"] == 2
 
 
 def test_unknown_keys_are_kept(tmp_path):
@@ -180,7 +180,7 @@ def test_invalid_layer_types_list_the_valid_ones():
         {"speed": 1, "types": ["image", 3]},     # not all names
         {"speed": 1, "types": ["image", "imgae", "vidoe"]},  # misspelled
     ])
-    assert len(lines) == 3 and all(line.endswith("Valid tile types: 'image', 'video', 'maze', '3d pipes'.") for line in lines)
+    assert len(lines) == 3 and all(line.endswith("Valid tile types: 'image', 'video', '2d maze', '3d pipes'.") for line in lines)
     assert sum("\"types\" must be a list of tile type names" in line for line in lines) == 2
     assert "\"types\" has unknown tile type(s) 'imgae', 'vidoe'." in lines[2]
 

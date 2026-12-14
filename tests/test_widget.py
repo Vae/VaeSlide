@@ -25,7 +25,7 @@ def procedural_tiles(tmp_path):
 
 @pytest.fixture
 def widget(qapp, use_settings):
-    use_settings({"tile maze": {"count": 6, "maze size": [8, 5], "speed": 500}})
+    use_settings({"tile 2d maze": {"count": 6, "maze size": [8, 5], "speed": 500}})
     w = EndlessScrollWidget(fullscreen=False, speed_scale=1.0,
                             layers=[LayerConfig(speed=3.0), LayerConfig(speed=-2.0, overlap=0.1)])
     w._timer.stop()  # the test drives _tick() itself
@@ -42,7 +42,7 @@ def test_ticks_fill_every_layer(widget, procedural_tiles):
     widget.grab()  # paints once through paintEvent
     for layer in widget._layers:
         tiles = layer.layout.tiles
-        assert tiles and all(t.meta_tile.type in ("maze", "3d pipes") for t in tiles)
+        assert tiles and all(t.meta_tile.type in ("2d maze", "3d pipes") for t in tiles)
     # Layers overlap by their configured fraction of the screen height
     back, front = widget._layers
     assert front.y < back.y + back.height
@@ -134,7 +134,7 @@ def test_renderer_setting_selects_the_widget(qapp, use_settings):
 
 
 def test_opengl_widget_paints(qapp, gl, use_settings, procedural_tiles):
-    use_settings({"tile maze": {"count": 4, "maze size": [8, 5], "speed": 500}})
+    use_settings({"tile 2d maze": {"count": 4, "maze size": [8, 5], "speed": 500}})
     w = GLEndlessScrollWidget(fullscreen=False, layers=[LayerConfig(speed=3.0)])
     try:
         w._timer.stop()
