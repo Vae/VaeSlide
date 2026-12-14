@@ -209,7 +209,7 @@ class Settings(SettingsSection):
             "aspect ratio": [4, 3],  # [width, height] of the tile
             "render height": 240,    # px rendered, then scaled up to the tile (lower = blockier)
             "fps": 30,               # frames rendered per second
-            "texture size": 64,      # px across each wall, floor and ceiling texture (8..256)
+            "texture size": 256,     # px across each wall, floor and ceiling texture (8..256)
             "pixelated": True,       # scale up without smoothing, for crisp big pixels
             "field of view": 66,     # horizontal, in degrees
             "speed": 2.0,            # cells walked per second

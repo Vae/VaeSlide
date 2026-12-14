@@ -654,7 +654,7 @@ def render(maze: Maze, atlas: np.ndarray, camera: Camera, width: int, height: in
     world_x = camera.x + row_dist[:, None] * ray_x[None, :]
     world_y = camera.y + row_dist[:, None] * ray_y[None, :]
 
-    # --- One lookup per pixel in a flat table of texels: the atlas, then, while the
+    # --- One lookup per pixel in the atlas, as a flat table of texels; then, while the
     # dance room is in view, its floor and ceiling as lit this frame ---
     cell_x = np.clip(np.floor(world_x).astype(np.int64), 0, maze.cols - 1)
     cell_y = np.clip(np.floor(world_y).astype(np.int64), 0, maze.rows - 1)
@@ -668,18 +668,19 @@ def render(maze: Maze, atlas: np.ndarray, camera: Camera, width: int, height: in
     wall_u = (u * tex_size).astype(np.int64)[None, :]
     wall_v = np.clip((v * tex_size).astype(np.int64), 0, tex_size - 1)
     texel = np.where(is_wall, wall_tex[None, :] * tex_area + wall_v * tex_size + wall_u, texel)
-    table = atlas.reshape(-1, 3)
+    image = atlas.reshape(-1, 3)[texel].astype(np.float32)
     if lit_room:
+        # Its floor and ceiling come from this frame's light maps instead (the texels looked up
+        # above for those pixels are simply replaced)
         floor_map, ceiling_map = room_light_maps(maze.room, lights, t, bpm)
         map_w, map_h = floor_map.shape[:2]
         rx, ry = maze.room[:2]
-        mx = np.clip(((world_x - rx) * ROOM_MAP_RES).astype(np.int64), 0, map_w - 1)
-        my = np.clip(((world_y - ry) * ROOM_MAP_RES).astype(np.int64), 0, map_h - 1)
-        first = table.shape[0]
-        maps = np.where(below[:, None], first, first + map_w * map_h) + mx * map_h + my
-        texel = np.where(in_room, maps, texel)
-        table = np.concatenate([table, floor_map.reshape(-1, 3), ceiling_map.reshape(-1, 3)])
-    image = table[texel].astype(np.float32)
+        maps = np.concatenate([floor_map.reshape(-1, 3), ceiling_map.reshape(-1, 3)])
+        room_px = np.nonzero(in_room)
+        mx = np.clip(((world_x[room_px] - rx) * ROOM_MAP_RES).astype(np.int64), 0, map_w - 1)
+        my = np.clip(((world_y[room_px] - ry) * ROOM_MAP_RES).astype(np.int64), 0, map_h - 1)
+        first = np.where(below[room_px[0]], 0, map_w * map_h)
+        image[room_px] = maps[first + mx * map_h + my]
 
     # Light falls off a little with distance, and walls facing north/south are darker.
     # The dance room's floor and ceiling make their own light
