@@ -1,7 +1,7 @@
 import logging
 import threading
 import time
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from PySide6.QtGui import QImage
 
@@ -43,6 +43,12 @@ class ImageCache:
         with self._lock:
             self._loaded_images[path] = (image, time.time())
         return image
+
+    def cached_paths(self) -> List[str]:
+        """The paths of the images held right now, which load without reading the disk."""
+        with self._lock:
+            self._purge_expired()
+            return list(self._loaded_images)
 
     def _purge_expired(self) -> None:
         """Remove entries not accessed within the timeout window. Caller holds the lock."""

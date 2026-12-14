@@ -13,8 +13,9 @@ from src.TileImage import TileImage
 from src.Tile2DMaze import Tile2DMaze
 from src.TileVideo import TileVideo
 from src.Tile3DPipes import Tile3DPipes
+from src.Tile3DMaze import Tile3DMaze
 
-TILE_TYPES: Dict[str, Type[Tile]] = {cls.TYPE: cls for cls in (TileImage, TileVideo, Tile2DMaze, Tile3DPipes)}
+TILE_TYPES: Dict[str, Type[Tile]] = {cls.TYPE: cls for cls in (TileImage, TileVideo, Tile2DMaze, Tile3DPipes, Tile3DMaze)}
 
 
 def create_tile(meta_tile: MetaTile, x: float, h: int, ctx: TileContext) -> Optional[Tile]:

@@ -76,7 +76,7 @@ def test_invalid_types_list_every_type_and_stop(use_settings, types):
         single_config()
     message = str(error.value)
     assert message.startswith("Setting \"single mode\": \"types\" ")
-    assert message.endswith("Valid tile types: 'image', 'video', '2d maze', '3d pipes'.")
+    assert message.endswith("Valid tile types: 'image', 'video', '2d maze', '3d pipes', '3d maze'.")
 
 
 @pytest.mark.parametrize("pool", [5, "", [], ["a", 3]])
@@ -87,7 +87,7 @@ def test_an_invalid_pool_stops(use_settings, pool):
 
 
 @pytest.mark.parametrize("settings, errors", [
-    ({"mode": "single", "single mode": {"types": "image"}}, ["Valid tile types: 'image', 'video', '2d maze', '3d pipes'."]),
+    ({"mode": "single", "single mode": {"types": "image"}}, ["Valid tile types: 'image', 'video', '2d maze', '3d pipes', '3d maze'."]),
     ({"mode": "slideshow"}, ["Setting \"mode\" must be one of"]),
     ({"layers": [{"speed": 1, "types": ["imgae"]}, {"overlap": 0.1}]}, ["Invalid layer 0", "Invalid layer 1"]),
 ])

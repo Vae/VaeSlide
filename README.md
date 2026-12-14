@@ -23,13 +23,14 @@ A scrolling screensaver written in Python with PySide6. Images, videos and proce
 
 ### Single mode
 - With `"mode": "single"` (or `--mode single`), one tile at a time is shown as large as fits on the screen, on black, instead of the scrolling layers of the default `"mode": "layers"`
-- It changes to another asset of any shape every so often, through the same transitions, shaders and global effects. Most transitions cover the new picture, and whatever of the old one is outside it fades to black; spin, zoom and channel change cover the whole screen. Videos play through once first, and mazes and pipes finish
+- It changes to another asset of any shape every so often, through the same transitions, shaders and global effects. Most transitions cover the new picture, and whatever of the old one is outside it fades to black; spin, zoom and channel change cover the whole screen. Videos play through once first, mazes and pipes finish, and a 3D maze reaches its dance floor
 
 ### Tiles
 - **Images** from any number of folders (optionally including their subfolders), loaded and scaled on background threads so scrolling never stalls
 - **Videos** (mp4, webm, mkv, mov, avi, ogv, gif) that loop, and are only swapped out after playing through once. The number of videos loaded at once can be capped or weighted down
 - **Mazes**, generated live by one of eight algorithms (recursive backtracker, Prim, Kruskal, Aldous-Broder, Wilson, hunt and kill, binary tree, sidewinder), then solved with an animated path
 - **3D pipes**, a software-rendered homage to the classic screensaver: lit pipes grow through a 3D grid, then clear and start again with new colours and a new camera angle
+- **3D mazes**, a low-resolution first-person walk in the spirit of the old 3D maze screensaver: red brick walls, a wooden floor and ceiling blocks. It starts facing a framed picture, then a solver walks the maze past more pictures on the walls, all of them images already in the image cache, so nothing extra is read from disk. The goal is a nightclub room with a black ceiling full of colourful lights over a glowing dance floor. After a few seconds of dancing the tile may be swapped; left alone longer, it starts a new maze (`"tile 3d maze"` in settings.json: maze and room size, solver, speed, resolution, texture size, beat and more)
 - Weighted random selection per layer, so recently shown assets come up less often
 - Optional `<name>.json` sidecar next to an image to set its weight or size
 - The tile system is extensible: a new kind of tile is a `Tile` subclass plus a scanner
@@ -114,7 +115,7 @@ A path starting with `#` is skipped, and a folder that doesn't exist is skipped 
 - `true` scans all of them, and a number scans only that many levels down.
 - It's off by default. A top-level `"recursive"` sets the default for every source.
 - Folders starting with `.` and your archive folder are skipped.
-- If two sources overlap, each file is still only shown at its normal odds. Mazes and 3D pipes need no folder. The first run reads every file's size and caches it in `.media_cache.json`, so later starts are fast.
+- If two sources overlap, each file is still only shown at its normal odds. Mazes, 3D pipes and 3D mazes need no folder. The first run reads every file's size and caches it in `.media_cache.json`, so later starts are fast.
 
 #### Different pictures per layer
 
@@ -139,8 +140,8 @@ Give sources a `"pool"` name, and give a layer in `settings.json` the same `"poo
 
 - A layer without a `"pool"` shows everything, pooled or not. A source without a `"pool"` is only shown on those layers.
 - A layer with a list of pools shows all of them together. A picture in more than one of them still only has its normal odds.
-- Mazes and 3D pipes are in every pool.
-- A layer's `"types"` limits it to those tile types (`"image"`, `"video"`, `"2d maze"`, `"3d pipes"`), on top of its pool. Without `"types"`, every type can appear. For example, `"types": ["image", "video"]` keeps mazes and pipes off a layer.
+- Mazes, 3D pipes and 3D mazes are in every pool.
+- A layer's `"types"` limits it to those tile types (`"image"`, `"video"`, `"2d maze"`, `"3d pipes"`, `"3d maze"`), on top of its pool. Without `"types"`, every type can appear. For example, `"types": ["image", "video"]` keeps mazes and pipes off a layer.
 - Swaps stay within the layer's pool, and the video limits still count videos across all layers.
 - A folder can be in several pools.
 

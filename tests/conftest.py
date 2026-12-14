@@ -16,6 +16,7 @@ import pytest
 from PySide6.QtWidgets import QApplication
 
 import src.Settings as settings_module
+import src.Tile3DMaze as maze3d_module
 import src.TileVideo as video_module
 import src.TransitionWetPlate as wet_plate_module
 from src.Settings import Settings, reset_config_caches
@@ -116,11 +117,12 @@ class InlineWorkers:
 @pytest.fixture(autouse=True)
 def inline_workers(monkeypatch):
     """
-    The worker threads (the wet plate's, and video frames') run their jobs at
+    The worker threads (the wet plate's, video frames' and 3D maze frames') run their jobs at
     once: fake clocks then see them done straight away.
     """
     monkeypatch.setattr(wet_plate_module, "_workers", InlineWorkers())
     monkeypatch.setattr(video_module, "_frame_workers", InlineWorkers())
+    monkeypatch.setattr(maze3d_module, "_render_workers", InlineWorkers())
 
 
 @pytest.fixture

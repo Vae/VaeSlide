@@ -387,7 +387,7 @@ def test_missing_folder_returns_empty_list(tmp_path, media_cache, scanner):
 # Registry
 # ----------------------------------------------------------------------
 def test_registry_entries_are_consistent():
-    assert set(TILE_TYPES) == {"image", "video", "2d maze", "3d pipes"}
+    assert set(TILE_TYPES) == {"image", "video", "2d maze", "3d pipes", "3d maze"}
     for name, cls in TILE_TYPES.items():
         assert cls.TYPE == name
         assert cls.SCANNER is not None and issubclass(cls.SCANNER, AssetScanner)

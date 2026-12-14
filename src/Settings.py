@@ -141,7 +141,7 @@ class Settings(SettingsSection):
         # A right click changes to another asset right away.
         "single mode": {
             # Show only the assets.json sources with this pool (a name or a list of names), plus
-            # mazes and pipes, and only these tile types ("image", "video", "2d maze", "3d pipes"), like a
+            # mazes, pipes and 3D mazes, and only these tile types ("image", "video", "2d maze", "3d pipes", "3d maze"), like a
             # layer's. None = all of them
             "pool": None,
             "types": None,
@@ -192,6 +192,34 @@ class Settings(SettingsSection):
             "fill": 0.35,            # ...or once this fraction of the grid is filled (0.05..1)
             "hold seconds": 3,       # finished picture stays this long before clearing
             "color mode": "per pipe",  # "per pipe" or "per cycle" (one color for the whole picture)
+        },
+        # Settings for 3D maze tiles (Tile3DMaze): a first-person walk through a low-resolution maze to a
+        # dance floor, past pictures from the image cache (images already loaded, so nothing new is read)
+        "tile 3d maze": {
+            "count": 1,              # entries in the selection pool; 0 = none
+            "weight": 1.0,           # selection weight of each entry
+            "maze size": [12, 9],    # [cols, rows] in cells, 4..64 each
+            "room size": [4, 4],     # [cols, rows] of the dance room at the goal, 2..12 each
+            # "random" or one of: recursive backtracker, prim, kruskal, aldous-broder, hunt and kill,
+            # binary tree, sidewinder
+            "algorithm": "recursive backtracker",
+            # "right hand" or "left hand" (follow a wall, into dead ends and back out), "random"
+            # (explore at random), or "shortest" (straight to the room)
+            "solver": "right hand",
+            "aspect ratio": [4, 3],  # [width, height] of the tile
+            "render height": 240,    # px rendered, then scaled up to the tile (lower = blockier)
+            "fps": 30,               # frames rendered per second
+            "texture size": 64,      # px across each wall, floor and ceiling texture (8..256)
+            "pixelated": True,       # scale up without smoothing, for crisp big pixels
+            "field of view": 66,     # horizontal, in degrees
+            "speed": 2.0,            # cells walked per second
+            "turn speed": 160,       # degrees turned per second at corners
+            "start seconds": 2.0,    # time spent facing the start picture before setting off
+            "pictures": 12,          # pictures hung along the way (from the image cache; none when it's empty)
+            "dance seconds": 6.0,    # time on the dance floor before the tile may be swapped
+            "restart seconds": 30.0,  # a new maze starts after this long on the dance floor; 0 = never
+            "dance spin": 40,        # degrees per second the camera turns while dancing
+            "bpm": 124,              # beats per minute of the lights and the bounce; 0 = steady lights
         },
         # How a swapped tile changes to its new asset (src/Transitions.py; each type in src/Transition<Name>.py)
         "tile transition": {

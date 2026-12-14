@@ -180,7 +180,7 @@ def test_invalid_layer_types_list_the_valid_ones():
         {"speed": 1, "types": ["image", 3]},     # not all names
         {"speed": 1, "types": ["image", "imgae", "vidoe"]},  # misspelled
     ])
-    assert len(lines) == 3 and all(line.endswith("Valid tile types: 'image', 'video', '2d maze', '3d pipes'.") for line in lines)
+    assert len(lines) == 3 and all(line.endswith("Valid tile types: 'image', 'video', '2d maze', '3d pipes', '3d maze'.") for line in lines)
     assert sum("\"types\" must be a list of tile type names" in line for line in lines) == 2
     assert "\"types\" has unknown tile type(s) 'imgae', 'vidoe'." in lines[2]
 

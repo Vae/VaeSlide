@@ -49,6 +49,10 @@ class AssetLoader:
         future = self._executor.submit(self._load_scaled, path, height, transform)
         future.add_done_callback(lambda f: self._completed.put((path, callback, f)))
 
+    def cached_paths(self) -> list[str]:
+        """Images in the image cache right now: requesting one of them only scales it."""
+        return self._image_cache.cached_paths()
+
     def process_completed(self) -> None:
         """Deliver finished loads to their callbacks. Call from the GUI thread."""
         while True:
