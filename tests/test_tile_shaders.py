@@ -168,11 +168,12 @@ def test_chance_is_respected(use_settings, quad_type):
     assert hits / 2000 == pytest.approx(0.25, abs=0.03)
 
 
-def test_hue_rotate_skips_video_tiles(use_settings, tile_type):
+@pytest.mark.parametrize("skipped", ["video", "3d maze"])
+def test_hue_rotate_skips_some_tile_types(use_settings, tile_type, skipped):
     all_on(use_settings)
-    video = tile_type("video")(meta("v", W, H), float(X), H, None)
-    TileShaders.assign(video, random.Random(0))
-    assert [s.NAME for s in video.shaders] == [name for name in TILE_SHADERS if name != "hue rotate"]
+    tile = tile_type(skipped)(meta("v", W, H, type=skipped), float(X), H, None)
+    TileShaders.assign(tile, random.Random(0))
+    assert [s.NAME for s in tile.shaders] == [name for name in TILE_SHADERS if name != "hue rotate"]
 
 
 def test_strip_assigns_and_ticks_shaders(use_settings, quad_type, monkeypatch):

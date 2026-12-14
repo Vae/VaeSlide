@@ -28,7 +28,7 @@ class HueRotateShader(TileShader):
     """Turns every colour's hue around the colour wheel, slowly, or by a fixed random amount at speed 0."""
     NAME = "hue rotate"
     SHADER = "tile/hue_rotate.glsl"
-    SKIP_TILE_TYPES = frozenset({"video"})
+    SKIP_TILE_TYPES = frozenset({"video", "3d maze"})
 
     def __init__(self, config: HueRotateConfig, rng: random.Random):
         super().__init__(config, rng)

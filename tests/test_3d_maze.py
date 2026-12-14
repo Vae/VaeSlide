@@ -553,3 +553,8 @@ def test_draw_before_any_tick_renders_once(use_settings, qapp):
     tile.draw(painter)
     painter.end()
     assert tile.content_key() == 1
+
+
+def test_hue_rotation_is_never_given_to_3d_mazes():
+    from src.TileShaderHueRotate import HueRotateShader
+    assert Tile3DMaze.TYPE in HueRotateShader.SKIP_TILE_TYPES
