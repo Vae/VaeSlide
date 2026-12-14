@@ -15,7 +15,7 @@ import src.HorizontalStrip as strip_module
 import src.TransitionWetPlate as wet_plate_module
 from src import Transitions
 from src.GLDrawing import PaintState
-from src.TransitionBlocks import BlocksTransition, blocks_config, plan_stack
+from src.TransitionBlocks import ORIENTATIONS, BlocksTransition, blocks_config, plan_stack, shape_colours
 from src.TransitionChannelChange import (LOCK_START, LOSE_END, ChannelChangeTransition, channel_change_config,
                                          crt_frame, disturbance, roll)
 from src.TransitionFade import FadeTransition
@@ -83,14 +83,14 @@ def test_registry():
 def test_config_validation(use_settings):
     use_settings({"tile transition": {"type": "wobble", "seconds": -2, "star points": 50,
                                       "mask shape": "hexagons", "mask softness": 3,
-                                      "blocks rows": 1, "blocks seconds": -1,
+                                      "blocks rows": 1, "blocks seconds": -1, "blocks tint": 3,
                                       "wet plate seconds": -3, "wet plate flaws": 2,
                                       "channel change seconds": -1}})
     cfg = transition_config()
     assert (cfg.type, cfg.seconds) == ("random", 0.0)
     assert star_config().points == 12
     assert (mask_config().shape, mask_config().softness) == ("random", 1.0)
-    assert (blocks_config().rows, blocks_config().seconds) == (2, 0.0)
+    assert (blocks_config().rows, blocks_config().seconds, blocks_config().tint) == (2, 0.0, 1.0)
     assert (wet_plate_config().seconds, wet_plate_config().flaws) == (0.0, 1.0)
     assert channel_change_config().seconds == 0.0
 
@@ -549,6 +549,49 @@ def test_blocks_builds_up_from_the_bottom(qapp, solid_type):
     late = render(effect, old, new, 0.95, (160, 90))
     assert all(color_at(late, x, y).blue() > 150 and color_at(late, x, y).red() < 100
                for x in range(3, 160, 13) for y in range(3, 90, 11))
+
+
+def test_blocks_pieces_know_their_shape():
+    for piece in plan_stack(20, 10, random.Random(7)):
+        min_x, min_y = min(x for x, _ in piece.cells), min(y for _, y in piece.cells)
+        cells = tuple(sorted((x - min_x, y - min_y) for x, y in piece.cells))
+        assert cells in ORIENTATIONS[piece.shape]
+
+
+def test_every_shape_gets_its_own_random_colour():
+    colours = shape_colours(random.Random(1))
+    assert set(colours) == set(ORIENTATIONS)
+    assert len({c.rgb() for c in colours.values()}) == len(colours)
+    assert shape_colours(random.Random(2))["T"].rgb() != colours["T"].rgb(), "random per swap"
+    assert all(c.hsvSaturationF() >= 0.7 for c in colours.values())
+
+
+def test_blocks_pieces_of_a_shape_share_its_colour(qapp, solid_type):
+    old, new = pair(solid_type, 160, 90)
+    effect = BlocksTransition(rows=6, rng=random.Random(3), tint=1.0)  # opaque, so the colour shows exactly
+    image = render(effect, old, new, 0.85, (160, 90))  # most pieces have landed; nothing has faded yet
+    _size, cell, _cols, pieces, lands, _speed = effect._layout(160, 90)
+    checked = set()
+    for piece, land in zip(pieces, lands, strict=True):
+        if land > 0.85:
+            continue
+        for x, y in piece.cells:
+            cx, cy = int((x + 0.5) * cell), int((y + 0.5) * cell)
+            if y >= 0 and cx < 160:
+                assert color_at(image, cx, cy).rgb() == effect.colours[piece.shape].rgb()
+                checked.add(piece.shape)
+    assert len(checked) >= 4
+
+
+def test_blocks_tint_is_translucent_and_fades_out(qapp, solid_type):
+    old, new = pair(solid_type, 160, 90)
+    effect = BlocksTransition(rows=6, rng=random.Random(3), tint=0.35)
+    plain = BlocksTransition(rows=6, rng=random.Random(3), tint=0.0)
+    tinted, untinted = (render(e, old, new, 0.85, (160, 90)) for e in (effect, plain))
+    middle = (80, 75)
+    assert color_at(tinted, *middle) != color_at(untinted, *middle)
+    assert color_at(tinted, *middle).blue() > 100, "the picture still shows through"
+    assert render(effect, old, new, 1.0, (160, 90)) == render(plain, old, new, 1.0, (160, 90))
 
 
 def test_blocks_runs_for_its_own_seconds(use_settings, solid_type):

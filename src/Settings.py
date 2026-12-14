@@ -237,6 +237,9 @@ class Settings(SettingsSection):
             "mask softness": 0.15,  # mask: width of the soft edge, 0 (hard) .. 1
             "blocks rows": 14,       # blocks: rows of blocks across the tile's height (2..40)
             "blocks seconds": 6.0,  # blocks: its own length, as stacking takes a while; 0 = use "seconds"
+            # blocks: 0..1, opacity of the colour each shape is tinted (random per swap, the same for all
+            # pieces of a shape); it fades away at the end. 0 = no colour
+            "blocks tint": 0.35,
             "wet plate seconds": 5.0,  # wet plate: its own length, to watch it develop; 0 = use "seconds"
             "wet plate flaws": 1.0,    # wet plate: 0..1, strength of the dark margins, streaks and comets
             "channel change seconds": 1.5,  # channel change: its own length; 0 = use "seconds"
